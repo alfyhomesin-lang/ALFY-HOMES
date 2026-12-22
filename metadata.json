@@ -1,0 +1,8 @@
+{
+  "name": "ALFY HOMES",
+  "description": "ALFY HOMES — Bring Store at Your Home. Curated furnishing fabrics for curtains, sheers, and upholstery with online discovery, swatch ordering, and free at-home consultancy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

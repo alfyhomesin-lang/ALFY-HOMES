@@ -1,0 +1,941 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions & Validation Blueprints
+    // =========================================================================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isAuthenticated() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+
+    function verifiedEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isOwnerAdmin() {
+      return isEmailVerified() && verifiedEmailLower() == 'alfyhomes.in@gmail.com';
+    }
+
+    function staffDocExists() {
+      return isAuthenticated() && exists(/databases/$(database)/documents/staffMembers/$(request.auth.uid));
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/staffMembers/$(request.auth.uid)).data;
+    }
+
+    function isActiveStaff() {
+      return isEmailVerified() && staffDocExists() && staffData().active == true;
+    }
+
+    function isAdmin() {
+      return isOwnerAdmin() || (isActiveStaff() && staffData().role == 'ADMIN');
+    }
+
+    function canViewAllRequests() {
+      return isAdmin() || (isActiveStaff() && staffData().canViewAllRequests == true);
+    }
+
+    function canUpdateCatalogue() {
+      return isAdmin() || (isActiveStaff() && staffData().canUpdateCatalogue == true);
+    }
+
+    function canManageSwatches() {
+      return isAdmin() || (isActiveStaff() && staffData().canManageSwatches == true);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function validStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function validOptionalStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidRequestCategory(cat) {
+      return cat in [
+        'Fabric enquiry',
+        'Swatch request',
+        'Product enquiry',
+        'Curtain enquiry',
+        'Sheer enquiry',
+        'Upholstery enquiry',
+        'Custom requirement',
+        'General enquiry',
+        'At-Home Swatch Consultation',
+        'Measurement Visit',
+        'Combined Consultation',
+        'Order placed'
+      ];
+    }
+
+    function isValidRequestStatus(st) {
+      return st in [
+        'New',
+        'Contacted',
+        'In progress',
+        'Waiting for customer',
+        'Swatch requested',
+        'Swatch dispatched',
+        'Quotation sent',
+        'Completed',
+        'Cancelled'
+      ];
+    }
+
+    function isValidPriority(pr) {
+      return pr in ['Low', 'Normal', 'High', 'Urgent'];
+    }
+
+    function isValidSwatchStatus(st) {
+      return st in [
+        'New',
+        'Confirmed',
+        'Payment pending',
+        'Preparing',
+        'Dispatched',
+        'Delivered',
+        'Cancelled'
+      ];
+    }
+
+    function isValidPaymentStatus(st) {
+      return st in ['Complimentary', 'Pending', 'Paid'];
+    }
+
+    function isValidBookingStatus(st) {
+      return st in ['New', 'Confirmed', 'Completed', 'Cancelled'];
+    }
+
+    function isValidConsultancyStatus(st) {
+      return st in [
+        'New',
+        'Confirmed',
+        'Staff Assigned',
+        'Visit Scheduled',
+        'Visit Completed',
+        'Reschedule Requested',
+        'Cancelled'
+      ];
+    }
+
+    function isValidOrderStatus(st) {
+      return st in [
+        'Placed',
+        'Confirmed',
+        'In Preparation',
+        'Dispatched',
+        'Delivered',
+        'Cancelled'
+      ];
+    }
+
+    function canReadRequestDoc(reqData) {
+      return isAdmin() || (
+        isActiveStaff() && (
+          canViewAllRequests() || reqData.assignedStaffUid == request.auth.uid
+        )
+      );
+    }
+
+    function canReadCustomerOwnedOrStaff(docData) {
+      return isAdmin() ||
+        isActiveStaff() ||
+        (isAuthenticated() && docData.customerUid is string && docData.customerUid != '' && docData.customerUid == request.auth.uid);
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'role', 'active',
+          'canViewAllRequests', 'canUpdateCatalogue', 'canManageSwatches',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'displayName', 'role', 'active',
+          'canViewAllRequests', 'canUpdateCatalogue', 'canManageSwatches',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        validStr(data.email, 5, 160) &&
+        validStr(data.displayName, 2, 120) &&
+        data.role in ['ADMIN', 'STAFF'] &&
+        data.active is bool &&
+        data.canViewAllRequests is bool &&
+        data.canUpdateCatalogue is bool &&
+        data.canManageSwatches is bool &&
+        validStr(data.createdByUid, 2, 128);
+    }
+
+    function isValidStaffMember(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'active',
+          'canViewAllRequests', 'canUpdateCatalogue', 'canManageSwatches',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'active',
+          'canViewAllRequests', 'canUpdateCatalogue', 'canManageSwatches',
+          'inviteId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == uid &&
+        validStr(data.email, 5, 160) &&
+        validStr(data.displayName, 2, 120) &&
+        data.role in ['ADMIN', 'STAFF'] &&
+        data.active is bool &&
+        data.canViewAllRequests is bool &&
+        data.canUpdateCatalogue is bool &&
+        data.canManageSwatches is bool &&
+        validOptionalStr(data, 'inviteId', 128);
+    }
+
+    function isValidCustomerRequest(data) {
+      return data.keys().hasAll([
+          'requestCode', 'category', 'customerName', 'phone',
+          'preferredContactMethod', 'status', 'priority',
+          'assignedStaffUid', 'assignedStaffName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestCode', 'category', 'customerName', 'phone', 'email',
+          'deliveryAddress', 'preferredContactMethod', 'fabricId', 'fabricName',
+          'fabricSku', 'variantName', 'fabricPhotoUrl', 'preferredColour',
+          'budget', 'requiredQuantity', 'intendedApplication', 'message',
+          'finderSummary', 'linkedSwatchId', 'linkedBookingId', 'linkedOrderId',
+          'status', 'priority', 'assignedStaffUid', 'assignedStaffName',
+          'followUpDate', 'quotedAmount', 'quotationNote',
+          'swatchCourierRef', 'swatchDispatchStatus',
+          'clientSubmitId', 'createdAt', 'updatedAt'
+        ]) &&
+        validStr(data.requestCode, 4, 40) &&
+        isValidRequestCategory(data.category) &&
+        validStr(data.customerName, 2, 120) &&
+        validStr(data.phone, 8, 25) &&
+        validOptionalStr(data, 'email', 160) &&
+        validOptionalStr(data, 'deliveryAddress', 500) &&
+        data.preferredContactMethod in ['Phone', 'WhatsApp', 'Email'] &&
+        validOptionalStr(data, 'fabricId', 120) &&
+        validOptionalStr(data, 'fabricName', 160) &&
+        validOptionalStr(data, 'fabricSku', 60) &&
+        validOptionalStr(data, 'variantName', 120) &&
+        validOptionalStr(data, 'fabricPhotoUrl', 500) &&
+        validOptionalStr(data, 'preferredColour', 120) &&
+        validOptionalStr(data, 'budget', 100) &&
+        validOptionalStr(data, 'requiredQuantity', 100) &&
+        validOptionalStr(data, 'intendedApplication', 160) &&
+        validOptionalStr(data, 'message', 2500) &&
+        (!('finderSummary' in data) || (data.finderSummary is map && data.finderSummary.keys().size() <= 30)) &&
+        validOptionalStr(data, 'linkedSwatchId', 100) &&
+        validOptionalStr(data, 'linkedBookingId', 100) &&
+        validOptionalStr(data, 'linkedOrderId', 100) &&
+        validOptionalStr(data, 'clientSubmitId', 100) &&
+        validOptionalStr(data, 'assignedStaffUid', 128) &&
+        validOptionalStr(data, 'assignedStaffName', 120) &&
+        validOptionalStr(data, 'followUpDate', 40) &&
+        validOptionalStr(data, 'quotationNote', 1500) &&
+        validOptionalStr(data, 'swatchCourierRef', 160) &&
+        validOptionalStr(data, 'swatchDispatchStatus', 80) &&
+        (!('quotedAmount' in data) || (data.quotedAmount is number && data.quotedAmount >= 0)) &&
+        isValidRequestStatus(data.status) &&
+        isValidPriority(data.priority);
+    }
+
+    function isValidInternalEntry(data) {
+      return data.keys().hasAll([
+          'entryType', 'authorUid', 'authorName', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'entryType', 'authorUid', 'authorName', 'summary',
+          'contactChannel', 'outcome', 'statusFrom', 'statusTo', 'createdAt'
+        ]) &&
+        data.entryType in ['note', 'contact', 'history', 'quote'] &&
+        validStr(data.authorUid, 2, 128) &&
+        validStr(data.authorName, 1, 120) &&
+        validStr(data.summary, 1, 2000) &&
+        validOptionalStr(data, 'contactChannel', 40) &&
+        validOptionalStr(data, 'outcome', 120) &&
+        validOptionalStr(data, 'statusFrom', 60) &&
+        validOptionalStr(data, 'statusTo', 60);
+    }
+
+    function isValidSwatchRequest(data) {
+      return data.keys().hasAll([
+          'reference', 'customerName', 'phone', 'address', 'items',
+          'totalConsideredMetres', 'paymentStatus', 'status',
+          'assignedStaffUid', 'assignedStaffName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reference', 'linkedRequestId', 'customerName', 'phone', 'email',
+          'address', 'items', 'totalConsideredMetres', 'swatchCount',
+          'notes', 'paymentStatus', 'status', 'courierRef', 'trackingInfo',
+          'assignedStaffUid', 'assignedStaffName', 'staffNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        validStr(data.reference, 4, 40) &&
+        validOptionalStr(data, 'linkedRequestId', 128) &&
+        validStr(data.customerName, 2, 120) &&
+        validStr(data.phone, 8, 25) &&
+        validOptionalStr(data, 'email', 160) &&
+        validStr(data.address, 6, 500) &&
+        data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 30 &&
+        data.items[0] is map &&
+        data.totalConsideredMetres is number &&
+        data.totalConsideredMetres >= 0 &&
+        (!('swatchCount' in data) || (data.swatchCount is number && data.swatchCount >= 1 && data.swatchCount <= 50)) &&
+        validOptionalStr(data, 'notes', 1500) &&
+        validOptionalStr(data, 'courierRef', 160) &&
+        validOptionalStr(data, 'trackingInfo', 500) &&
+        validOptionalStr(data, 'assignedStaffUid', 128) &&
+        validOptionalStr(data, 'assignedStaffName', 120) &&
+        validOptionalStr(data, 'staffNote', 1500) &&
+        isValidPaymentStatus(data.paymentStatus) &&
+        isValidSwatchStatus(data.status);
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'reference', 'customerName', 'phone', 'address',
+          'preferredDate', 'timeSlot', 'rooms', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reference', 'linkedRequestId', 'customerName', 'phone', 'email',
+          'address', 'preferredDate', 'timeSlot', 'rooms', 'chosenFabrics',
+          'notes', 'staffNote', 'assignedTo', 'quotedAmount', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        validStr(data.reference, 4, 40) &&
+        validOptionalStr(data, 'linkedRequestId', 128) &&
+        validStr(data.customerName, 2, 120) &&
+        validStr(data.phone, 8, 25) &&
+        validOptionalStr(data, 'email', 160) &&
+        validStr(data.address, 6, 500) &&
+        validStr(data.preferredDate, 8, 30) &&
+        validStr(data.timeSlot, 3, 60) &&
+        data.rooms is list &&
+        data.rooms.size() >= 1 &&
+        data.rooms.size() <= 20 &&
+        data.rooms[0] is map &&
+        (!('chosenFabrics' in data) || (data.chosenFabrics is list && data.chosenFabrics.size() <= 30)) &&
+        validOptionalStr(data, 'notes', 1500) &&
+        validOptionalStr(data, 'staffNote', 1500) &&
+        validOptionalStr(data, 'assignedTo', 120) &&
+        (!('quotedAmount' in data) || (data.quotedAmount is number && data.quotedAmount >= 0)) &&
+        isValidBookingStatus(data.status);
+    }
+
+    function isValidConsultancyBooking(data) {
+      return data.keys().hasAll([
+          'bookingCode', 'linkedRequestId', 'customerUid', 'serviceType',
+          'customerName', 'phone', 'address', 'pinCode', 'preferredDate',
+          'timeSlot', 'slotId', 'rooms', 'selectedFabrics',
+          'assignedStaffUid', 'assignedStaffName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'bookingCode', 'linkedRequestId', 'customerUid', 'serviceType',
+          'customerName', 'phone', 'email', 'address', 'pinCode',
+          'preferredDate', 'timeSlot', 'slotId', 'rooms', 'selectedFabrics',
+          'measurementServiceType', 'measurementFollowUp', 'notes',
+          'rescheduleRequest', 'cancelReason', 'outcomeSummary',
+          'swatchesTakenSummary', 'assignedStaffUid', 'assignedStaffName',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        validStr(data.bookingCode, 4, 40) &&
+        validStr(data.linkedRequestId, 2, 128) &&
+        data.customerUid is string &&
+        data.customerUid.size() <= 128 &&
+        data.serviceType in ['swatch', 'measurement', 'combined'] &&
+        validStr(data.customerName, 2, 120) &&
+        validStr(data.phone, 8, 25) &&
+        validOptionalStr(data, 'email', 160) &&
+        validStr(data.address, 6, 500) &&
+        data.pinCode is string &&
+        data.pinCode.matches('^[0-9]{6}$') &&
+        validStr(data.preferredDate, 8, 30) &&
+        validStr(data.timeSlot, 3, 60) &&
+        isValidId(data.slotId) &&
+        data.rooms is list &&
+        data.rooms.size() >= 1 &&
+        data.rooms.size() <= 20 &&
+        data.rooms[0] is map &&
+        data.selectedFabrics is list &&
+        data.selectedFabrics.size() <= 40 &&
+        validOptionalStr(data, 'measurementServiceType', 100) &&
+        (!('measurementFollowUp' in data) || (data.measurementFollowUp is map && data.measurementFollowUp.keys().size() <= 20)) &&
+        validOptionalStr(data, 'notes', 2000) &&
+        (!('rescheduleRequest' in data) || (data.rescheduleRequest is map && data.rescheduleRequest.keys().size() <= 6)) &&
+        validOptionalStr(data, 'cancelReason', 500) &&
+        validOptionalStr(data, 'outcomeSummary', 2000) &&
+        validOptionalStr(data, 'swatchesTakenSummary', 1500) &&
+        validOptionalStr(data, 'assignedStaffUid', 128) &&
+        validOptionalStr(data, 'assignedStaffName', 120) &&
+        isValidConsultancyStatus(data.status);
+    }
+
+    function isValidConsultancyConfig(data) {
+      return data.keys().hasAll([
+          'serviceAreaLabel', 'pinRangeStart', 'pinRangeEnd',
+          'extraPinCodes', 'blockedPinCodes', 'activeWeekdays',
+          'timeSlots', 'defaultSlotCapacity', 'blockedDates', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'serviceAreaLabel', 'pinRangeStart', 'pinRangeEnd',
+          'extraPinCodes', 'blockedPinCodes', 'activeWeekdays',
+          'timeSlots', 'defaultSlotCapacity', 'blockedDates', 'updatedAt'
+        ]) &&
+        validStr(data.serviceAreaLabel, 3, 200) &&
+        data.pinRangeStart is string && data.pinRangeStart.matches('^[0-9]{6}$') &&
+        data.pinRangeEnd is string && data.pinRangeEnd.matches('^[0-9]{6}$') &&
+        data.extraPinCodes is list && data.extraPinCodes.size() <= 100 &&
+        data.blockedPinCodes is list && data.blockedPinCodes.size() <= 100 &&
+        data.activeWeekdays is list && data.activeWeekdays.size() <= 7 &&
+        data.timeSlots is list && data.timeSlots.size() >= 1 && data.timeSlots.size() <= 12 &&
+        data.timeSlots[0] is string &&
+        data.defaultSlotCapacity is int && data.defaultSlotCapacity >= 1 && data.defaultSlotCapacity <= 20 &&
+        data.blockedDates is list && data.blockedDates.size() <= 120;
+    }
+
+    function isValidBookedSlot(data) {
+      return data.keys().hasAll([
+          'date', 'timeSlot', 'bookedCount', 'capacity', 'blockedByStaff', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'date', 'timeSlot', 'bookedCount', 'capacity', 'blockedByStaff', 'updatedAt'
+        ]) &&
+        validStr(data.date, 8, 20) &&
+        validStr(data.timeSlot, 3, 60) &&
+        data.bookedCount is int && data.bookedCount >= 0 && data.bookedCount <= 30 &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 30 &&
+        data.blockedByStaff is bool;
+    }
+
+    function isValidFabricOrder(data) {
+      return data.keys().hasAll([
+          'orderCode', 'linkedRequestId', 'customerUid', 'customerName',
+          'phone', 'deliveryAddress', 'pinCode', 'preferredContactMethod',
+          'roomsSummary', 'items', 'subtotal', 'status',
+          'assignedStaffUid', 'assignedStaffName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderCode', 'linkedRequestId', 'customerUid', 'customerName',
+          'phone', 'email', 'deliveryAddress', 'pinCode', 'preferredContactMethod',
+          'roomsSummary', 'items', 'subtotal', 'notes', 'status',
+          'assignedStaffUid', 'assignedStaffName', 'createdAt', 'updatedAt'
+        ]) &&
+        validStr(data.orderCode, 4, 40) &&
+        validStr(data.linkedRequestId, 2, 128) &&
+        data.customerUid is string &&
+        data.customerUid.size() <= 128 &&
+        validStr(data.customerName, 2, 120) &&
+        validStr(data.phone, 8, 25) &&
+        validOptionalStr(data, 'email', 160) &&
+        validStr(data.deliveryAddress, 6, 500) &&
+        data.pinCode is string &&
+        data.pinCode.matches('^[0-9]{6}$') &&
+        data.preferredContactMethod in ['Phone', 'WhatsApp', 'Email'] &&
+        data.roomsSummary is list &&
+        data.roomsSummary.size() >= 1 &&
+        data.roomsSummary.size() <= 25 &&
+        data.roomsSummary[0] is map &&
+        data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 60 &&
+        data.items[0] is map &&
+        data.subtotal is number &&
+        data.subtotal >= 0 &&
+        validOptionalStr(data, 'notes', 1500) &&
+        validOptionalStr(data, 'assignedStaffUid', 128) &&
+        validOptionalStr(data, 'assignedStaffName', 120) &&
+        isValidOrderStatus(data.status);
+    }
+
+    function isValidUserSavedData(data) {
+      return data.keys().hasAll(['savedFabricIds', 'savedRooms', 'updatedAt']) &&
+        data.keys().hasOnly(['savedFabricIds', 'savedRooms', 'updatedAt']) &&
+        data.savedFabricIds is list && data.savedFabricIds.size() <= 100 &&
+        data.savedRooms is list && data.savedRooms.size() <= 30;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorName', 'actorRole', 'action',
+          'targetType', 'targetId', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'actorUid', 'actorName', 'actorRole', 'action',
+          'targetType', 'targetId', 'details', 'createdAt'
+        ]) &&
+        data.actorUid == request.auth.uid &&
+        validStr(data.actorName, 1, 120) &&
+        validStr(data.actorRole, 2, 30) &&
+        validStr(data.action, 2, 100) &&
+        validStr(data.targetType, 2, 60) &&
+        validStr(data.targetId, 1, 128) &&
+        validStr(data.details, 1, 1000) &&
+        data.createdAt == request.time;
+    }
+
+    // =========================================================================
+    // Default Deny Catch-All
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Connectivity Probe
+    // =========================================================================
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // =========================================================================
+    // Staff Directory & Email Invites (RBAC)
+    // =========================================================================
+    match /staffInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isAdmin() ||
+        (isEmailVerified() && existing().email == verifiedEmailLower())
+      );
+      allow list: if isAdmin() || (
+        isEmailVerified() &&
+        existing().email == verifiedEmailLower() &&
+        request.query.limit != null &&
+        request.query.limit <= 10
+      );
+      allow create: if isValidId(inviteId) && isAdmin() &&
+        isValidStaffInvite(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId) && isAdmin() &&
+        isValidStaffInvite(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'active',
+          'canViewAllRequests', 'canUpdateCatalogue', 'canManageSwatches', 'updatedAt'
+        ]);
+      allow delete: if isValidId(inviteId) && isAdmin();
+    }
+
+    match /staffMembers/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isAuthenticated() && request.auth.uid == uid));
+      allow list: if isAdmin() || (
+        isActiveStaff() &&
+        request.query.limit != null &&
+        request.query.limit <= 50
+      );
+
+      allow create: if isValidId(uid) &&
+        isValidStaffMember(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwnerAdmin() &&
+            request.auth.uid == uid &&
+            incoming().role == 'ADMIN' &&
+            incoming().active == true
+          ) ||
+          (
+            isEmailVerified() &&
+            request.auth.uid == uid &&
+            incoming().email == verifiedEmailLower() &&
+            'inviteId' in incoming() &&
+            validStr(incoming().inviteId, 2, 128) &&
+            exists(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)) &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.active == true &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.email == verifiedEmailLower() &&
+            incoming().role == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.role &&
+            incoming().canViewAllRequests == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.canViewAllRequests &&
+            incoming().canUpdateCatalogue == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.canUpdateCatalogue &&
+            incoming().canManageSwatches == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.canManageSwatches &&
+            incoming().active == true
+          )
+        );
+
+      allow update: if isValidId(uid) && isAdmin() &&
+        isValidStaffMember(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'active',
+          'canViewAllRequests', 'canUpdateCatalogue', 'canManageSwatches', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    // =========================================================================
+    // Customer Requests Inbox (PII Isolated; Public Create Only)
+    // =========================================================================
+    match /customerRequests/{requestId} {
+      allow get: if isValidId(requestId) && canReadRequestDoc(existing());
+      allow list: if (isAdmin() || isActiveStaff()) &&
+        request.query.limit != null &&
+        request.query.limit <= 150 &&
+        canReadRequestDoc(existing());
+
+      allow create: if isValidId(requestId) &&
+        isValidCustomerRequest(incoming()) &&
+        incoming().status == 'New' &&
+        incoming().priority == 'Normal' &&
+        incoming().assignedStaffUid == '' &&
+        incoming().assignedStaffName == '' &&
+        !('followUpDate' in incoming()) &&
+        !('quotedAmount' in incoming()) &&
+        !('quotationNote' in incoming()) &&
+        !('swatchCourierRef' in incoming()) &&
+        !('swatchDispatchStatus' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(requestId) &&
+        canReadRequestDoc(existing()) &&
+        isValidCustomerRequest(incoming()) &&
+        incoming().requestCode == existing().requestCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'priority', 'assignedStaffUid', 'assignedStaffName',
+              'followUpDate', 'quotedAmount', 'quotationNote',
+              'swatchCourierRef', 'swatchDispatchStatus', 'updatedAt'
+            ])
+          ) ||
+          (
+            isActiveStaff() &&
+            incoming().assignedStaffUid == existing().assignedStaffUid &&
+            incoming().assignedStaffName == existing().assignedStaffName &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'priority', 'followUpDate', 'quotedAmount', 'quotationNote',
+              'swatchCourierRef', 'swatchDispatchStatus', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(requestId) && isAdmin();
+
+      match /internal/{entryId} {
+        allow get: if isValidId(requestId) && isValidId(entryId) &&
+          canReadRequestDoc(get(/databases/$(database)/documents/customerRequests/$(requestId)).data);
+        allow list: if isValidId(requestId) &&
+          (isAdmin() || isActiveStaff()) &&
+          request.query.limit != null &&
+          request.query.limit <= 200 &&
+          canReadRequestDoc(get(/databases/$(database)/documents/customerRequests/$(requestId)).data);
+
+        allow create: if isValidId(requestId) && isValidId(entryId) &&
+          canReadRequestDoc(get(/databases/$(database)/documents/customerRequests/$(requestId)).data) &&
+          isValidInternalEntry(incoming()) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // Swatch Requests (Dedicated Swatch Pipeline)
+    // =========================================================================
+    match /swatchRequests/{swatchId} {
+      allow get: if isValidId(swatchId) && (
+        canManageSwatches() ||
+        canReadRequestDoc(existing())
+      );
+      allow list: if (isAdmin() || isActiveStaff()) &&
+        request.query.limit != null &&
+        request.query.limit <= 150 && (
+          canManageSwatches() || canReadRequestDoc(existing())
+        );
+
+      allow create: if isValidId(swatchId) &&
+        isValidSwatchRequest(incoming()) &&
+        incoming().paymentStatus in ['Complimentary', 'Pending'] &&
+        incoming().status == 'New' &&
+        incoming().assignedStaffUid == '' &&
+        incoming().assignedStaffName == '' &&
+        !('staffNote' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(swatchId) &&
+        (canManageSwatches() || canReadRequestDoc(existing())) &&
+        isValidSwatchRequest(incoming()) &&
+        incoming().reference == existing().reference &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'paymentStatus', 'courierRef', 'trackingInfo',
+          'assignedStaffUid', 'assignedStaffName', 'staffNote', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(swatchId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Legacy Measurement Bookings
+    // =========================================================================
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (isAdmin() || isActiveStaff());
+      allow list: if (isAdmin() || isActiveStaff()) &&
+        request.query.limit != null &&
+        request.query.limit <= 150;
+
+      allow create: if isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().status == 'New' &&
+        !('staffNote' in incoming()) &&
+        !('assignedTo' in incoming()) &&
+        !('quotedAmount' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(bookingId) &&
+        (isAdmin() || isActiveStaff()) &&
+        isValidBooking(incoming()) &&
+        incoming().reference == existing().reference &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'staffNote', 'assignedTo', 'quotedAmount', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Consultancy Bookings (Swatches at Home, Measurement Visits & Combined)
+    // =========================================================================
+    match /consultancyBookings/{bookingId} {
+      allow get: if isValidId(bookingId) && canReadCustomerOwnedOrStaff(existing());
+      allow list: if request.query.limit != null &&
+        request.query.limit <= 150 &&
+        canReadCustomerOwnedOrStaff(existing());
+
+      allow create: if isValidId(bookingId) &&
+        isValidConsultancyBooking(incoming()) &&
+        incoming().status == 'New' &&
+        incoming().assignedStaffUid == '' &&
+        incoming().assignedStaffName == '' &&
+        incoming().customerUid == (isAuthenticated() ? request.auth.uid : '') &&
+        !('outcomeSummary' in incoming()) &&
+        !('swatchesTakenSummary' in incoming()) &&
+        !('rescheduleRequest' in incoming()) &&
+        !('cancelReason' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(bookingId) &&
+        isValidConsultancyBooking(incoming()) &&
+        incoming().bookingCode == existing().bookingCode &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            (isAdmin() || isActiveStaff()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedStaffUid', 'assignedStaffName',
+              'preferredDate', 'timeSlot', 'slotId', 'rooms',
+              'outcomeSummary', 'swatchesTakenSummary',
+              'rescheduleRequest', 'cancelReason', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAuthenticated() &&
+            existing().customerUid != '' &&
+            existing().customerUid == request.auth.uid &&
+            !(existing().status in ['Visit Completed', 'Cancelled']) &&
+            incoming().status in ['Reschedule Requested', 'Cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'rescheduleRequest', 'cancelReason', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(bookingId) && isAdmin();
+
+      // Staff-only internal notes & consultation log (strictly isolated from customers)
+      match /internal/{entryId} {
+        allow get: if isValidId(bookingId) && isValidId(entryId) && (isAdmin() || isActiveStaff());
+        allow list: if isValidId(bookingId) &&
+          (isAdmin() || isActiveStaff()) &&
+          request.query.limit != null &&
+          request.query.limit <= 200;
+        allow create: if isValidId(bookingId) && isValidId(entryId) &&
+          (isAdmin() || isActiveStaff()) &&
+          isValidInternalEntry(incoming()) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // Consultancy Service Area & Availability Config
+    // =========================================================================
+    match /consultancyConfig/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create, update: if isValidId(docId) &&
+        (isAdmin() || isActiveStaff()) &&
+        isValidConsultancyConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Non-PII Booked Appointment Slots
+    // =========================================================================
+    match /bookedSlots/{slotId} {
+      allow get: if isValidId(slotId);
+      allow list: if request.query.limit != null && request.query.limit <= 200;
+
+      allow create: if isValidId(slotId) &&
+        isValidBookedSlot(incoming()) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || isActiveStaff() ||
+          (incoming().bookedCount == 1 && incoming().blockedByStaff == false)
+        );
+
+      allow update: if isValidId(slotId) &&
+        isValidBookedSlot(incoming()) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || isActiveStaff() ||
+          (
+            incoming().date == existing().date &&
+            incoming().timeSlot == existing().timeSlot &&
+            existing().blockedByStaff == false &&
+            incoming().blockedByStaff == false &&
+            incoming().capacity == existing().capacity &&
+            incoming().bookedCount == existing().bookedCount + 1 &&
+            incoming().bookedCount <= existing().capacity
+          )
+        );
+
+      allow delete: if isValidId(slotId) && (isAdmin() || isActiveStaff());
+    }
+
+    // =========================================================================
+    // Room-Wise Fabric Orders
+    // =========================================================================
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && canReadCustomerOwnedOrStaff(existing());
+      allow list: if request.query.limit != null &&
+        request.query.limit <= 150 &&
+        canReadCustomerOwnedOrStaff(existing());
+
+      allow create: if isValidId(orderId) &&
+        isValidFabricOrder(incoming()) &&
+        incoming().status == 'Placed' &&
+        incoming().assignedStaffUid == '' &&
+        incoming().assignedStaffName == '' &&
+        incoming().customerUid == (isAuthenticated() ? request.auth.uid : '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(orderId) &&
+        isValidFabricOrder(incoming()) &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            (isAdmin() || isActiveStaff()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedStaffUid', 'assignedStaffName', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAuthenticated() &&
+            existing().customerUid != '' &&
+            existing().customerUid == request.auth.uid &&
+            existing().status == 'Placed' &&
+            incoming().status == 'Cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Authenticated Customer Saved Fabrics & Rooms
+    // =========================================================================
+    match /userSavedData/{uid} {
+      allow get: if isValidId(uid) && isAuthenticated() && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if isValidId(uid) &&
+        isAuthenticated() &&
+        request.auth.uid == uid &&
+        isValidUserSavedData(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(uid) && isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // =========================================================================
+    // Storefront Catalogue Extensions & Taxonomy (Public Read, Admin/Permitted Staff Write)
+    // =========================================================================
+    match /customFabrics/{fabricId} {
+      allow get: if isValidId(fabricId);
+      allow list: if request.query.limit != null && request.query.limit <= 200;
+      allow create, update: if isValidId(fabricId) && canUpdateCatalogue() &&
+        validStr(incoming().name, 2, 140) &&
+        incoming().pricePerMetre is number &&
+        incoming().pricePerMetre >= 50;
+      allow delete: if isValidId(fabricId) && canUpdateCatalogue();
+    }
+
+    match /fabricOverrides/{fabricId} {
+      allow get: if isValidId(fabricId);
+      allow list: if request.query.limit != null && request.query.limit <= 300;
+      allow create, update, delete: if isValidId(fabricId) && canUpdateCatalogue();
+    }
+
+    match /taxonomy/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create, update, delete: if isValidId(docId) && canUpdateCatalogue();
+    }
+
+    // =========================================================================
+    // Staff Audit Log (Append-Only; Admin Readable)
+    // =========================================================================
+    match /staffAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin() &&
+        request.query.limit != null &&
+        request.query.limit <= 200;
+      allow create: if isValidId(logId) &&
+        (isAdmin() || isActiveStaff()) &&
+        isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

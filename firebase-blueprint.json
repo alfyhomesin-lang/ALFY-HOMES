@@ -1,0 +1,370 @@
+{
+  "entities": {
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Authorized staff or administrator profile linked to Firebase Authentication UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "STAFF"] },
+        "active": { "type": "boolean" },
+        "canViewAllRequests": { "type": "boolean" },
+        "canUpdateCatalogue": { "type": "boolean" },
+        "canManageSwatches": { "type": "boolean" },
+        "inviteId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "canViewAllRequests", "canUpdateCatalogue", "canManageSwatches", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Admin-issued staff invitation bound to a verified Google email address.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "STAFF"] },
+        "active": { "type": "boolean" },
+        "canViewAllRequests": { "type": "boolean" },
+        "canUpdateCatalogue": { "type": "boolean" },
+        "canManageSwatches": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "active", "canViewAllRequests", "canUpdateCatalogue", "canManageSwatches", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CustomerRequest": {
+      "title": "CustomerRequest",
+      "description": "Unified customer enquiry or request submitted from the Fabric Finder, Product Detail, Cart, Checkout, or Consultancy pages.",
+      "type": "object",
+      "properties": {
+        "requestCode": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Fabric enquiry",
+            "Swatch request",
+            "Product enquiry",
+            "Curtain enquiry",
+            "Sheer enquiry",
+            "Upholstery enquiry",
+            "Custom requirement",
+            "General enquiry",
+            "At-Home Swatch Consultation",
+            "Measurement Visit",
+            "Combined Consultation",
+            "Order placed"
+          ]
+        },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "preferredContactMethod": { "type": "string", "enum": ["Phone", "WhatsApp", "Email"] },
+        "fabricId": { "type": "string" },
+        "fabricName": { "type": "string" },
+        "fabricSku": { "type": "string" },
+        "variantName": { "type": "string" },
+        "fabricPhotoUrl": { "type": "string" },
+        "preferredColour": { "type": "string" },
+        "budget": { "type": "string" },
+        "requiredQuantity": { "type": "string" },
+        "intendedApplication": { "type": "string" },
+        "message": { "type": "string" },
+        "finderSummary": { "type": "object" },
+        "linkedSwatchId": { "type": "string" },
+        "linkedBookingId": { "type": "string" },
+        "linkedOrderId": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "New",
+            "Contacted",
+            "In progress",
+            "Waiting for customer",
+            "Swatch requested",
+            "Swatch dispatched",
+            "Quotation sent",
+            "Completed",
+            "Cancelled"
+          ]
+        },
+        "priority": { "type": "string", "enum": ["Low", "Normal", "High", "Urgent"] },
+        "assignedStaffUid": { "type": "string" },
+        "assignedStaffName": { "type": "string" },
+        "followUpDate": { "type": "string" },
+        "quotedAmount": { "type": "number" },
+        "quotationNote": { "type": "string" },
+        "swatchCourierRef": { "type": "string" },
+        "swatchDispatchStatus": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestCode", "category", "customerName", "phone", "preferredContactMethod", "status", "priority", "assignedStaffUid", "assignedStaffName", "createdAt", "updatedAt"]
+    },
+    "RequestInternalEntry": {
+      "title": "RequestInternalEntry",
+      "description": "Staff-only internal notes, customer contact attempt logs, and request status timeline history.",
+      "type": "object",
+      "properties": {
+        "entryType": { "type": "string", "enum": ["note", "contact", "history", "quote"] },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "summary": { "type": "string" },
+        "contactChannel": { "type": "string" },
+        "outcome": { "type": "string" },
+        "statusFrom": { "type": "string" },
+        "statusTo": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryType", "authorUid", "authorName", "summary", "createdAt"]
+    },
+    "SwatchRequest": {
+      "title": "SwatchRequest",
+      "description": "Dedicated swatch dispatch order linked to customer enquiry and storefront swatch ordering.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string" },
+        "linkedRequestId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "items": { "type": "array" },
+        "totalConsideredMetres": { "type": "number" },
+        "swatchCount": { "type": "number" },
+        "notes": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["Complimentary", "Pending", "Paid"] },
+        "status": {
+          "type": "string",
+          "enum": ["New", "Confirmed", "Payment pending", "Preparing", "Dispatched", "Delivered", "Cancelled"]
+        },
+        "courierRef": { "type": "string" },
+        "trackingInfo": { "type": "string" },
+        "assignedStaffUid": { "type": "string" },
+        "assignedStaffName": { "type": "string" },
+        "staffNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "customerName", "phone", "address", "items", "totalConsideredMetres", "paymentStatus", "status", "createdAt", "updatedAt"]
+    },
+    "MeasurementBooking": {
+      "title": "MeasurementBooking",
+      "description": "Legacy home measurement visit booking.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string" },
+        "linkedRequestId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "preferredDate": { "type": "string" },
+        "timeSlot": { "type": "string" },
+        "rooms": { "type": "array" },
+        "chosenFabrics": { "type": "array" },
+        "notes": { "type": "string" },
+        "staffNote": { "type": "string" },
+        "assignedTo": { "type": "string" },
+        "quotedAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["New", "Confirmed", "Completed", "Cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "customerName", "phone", "address", "preferredDate", "timeSlot", "rooms", "status", "createdAt", "updatedAt"]
+    },
+    "ConsultancyBooking": {
+      "title": "ConsultancyBooking",
+      "description": "At-home fabric swatch consultation, measurement visit, or combined consultancy booking.",
+      "type": "object",
+      "properties": {
+        "bookingCode": { "type": "string" },
+        "linkedRequestId": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "serviceType": { "type": "string", "enum": ["swatch", "measurement", "combined"] },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "pinCode": { "type": "string" },
+        "preferredDate": { "type": "string" },
+        "timeSlot": { "type": "string" },
+        "slotId": { "type": "string" },
+        "rooms": { "type": "array" },
+        "selectedFabrics": { "type": "array" },
+        "measurementServiceType": { "type": "string" },
+        "measurementFollowUp": { "type": "object" },
+        "notes": { "type": "string" },
+        "rescheduleRequest": { "type": "object" },
+        "cancelReason": { "type": "string" },
+        "outcomeSummary": { "type": "string" },
+        "swatchesTakenSummary": { "type": "string" },
+        "assignedStaffUid": { "type": "string" },
+        "assignedStaffName": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["New", "Confirmed", "Staff Assigned", "Visit Scheduled", "Visit Completed", "Reschedule Requested", "Cancelled"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingCode", "linkedRequestId", "customerUid", "serviceType", "customerName", "phone", "address", "pinCode", "preferredDate", "timeSlot", "slotId", "rooms", "selectedFabrics", "assignedStaffUid", "assignedStaffName", "status", "createdAt", "updatedAt"]
+    },
+    "ConsultancyAvailabilityConfig": {
+      "title": "ConsultancyAvailabilityConfig",
+      "description": "Serviceable PIN codes, operating weekdays, appointment slots, and blocked dates.",
+      "type": "object",
+      "properties": {
+        "serviceAreaLabel": { "type": "string" },
+        "pinRangeStart": { "type": "string" },
+        "pinRangeEnd": { "type": "string" },
+        "extraPinCodes": { "type": "array" },
+        "blockedPinCodes": { "type": "array" },
+        "activeWeekdays": { "type": "array" },
+        "timeSlots": { "type": "array" },
+        "defaultSlotCapacity": { "type": "number" },
+        "blockedDates": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serviceAreaLabel", "pinRangeStart", "pinRangeEnd", "extraPinCodes", "blockedPinCodes", "activeWeekdays", "timeSlots", "defaultSlotCapacity", "blockedDates", "updatedAt"]
+    },
+    "BookedSlotDoc": {
+      "title": "BookedSlotDoc",
+      "description": "Non-PII appointment slot reservation count and staff block state.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string" },
+        "timeSlot": { "type": "string" },
+        "bookedCount": { "type": "number" },
+        "capacity": { "type": "number" },
+        "blockedByStaff": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "timeSlot", "bookedCount", "capacity", "blockedByStaff", "updatedAt"]
+    },
+    "FabricOrder": {
+      "title": "FabricOrder",
+      "description": "Placed customer fabric order preserving full room-wise grouping and yardage specifications.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string" },
+        "linkedRequestId": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "pinCode": { "type": "string" },
+        "preferredContactMethod": { "type": "string", "enum": ["Phone", "WhatsApp", "Email"] },
+        "roomsSummary": { "type": "array" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["Placed", "Confirmed", "In Preparation", "Dispatched", "Delivered", "Cancelled"] },
+        "assignedStaffUid": { "type": "string" },
+        "assignedStaffName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCode", "linkedRequestId", "customerUid", "customerName", "phone", "deliveryAddress", "pinCode", "preferredContactMethod", "roomsSummary", "items", "subtotal", "status", "assignedStaffUid", "assignedStaffName", "createdAt", "updatedAt"]
+    },
+    "UserSavedData": {
+      "title": "UserSavedData",
+      "description": "Authenticated customer saved fabrics (wishlist) and custom room labels.",
+      "type": "object",
+      "properties": {
+        "savedFabricIds": { "type": "array" },
+        "savedRooms": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["savedFabricIds", "savedRooms", "updatedAt"]
+    },
+    "StaffAuditLog": {
+      "title": "StaffAuditLog",
+      "description": "Immutable operational audit log for important staff and administrator actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "targetType", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/staffMembers/{uid}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Active and deactivated staff/admin accounts indexed by Firebase Auth UID."
+    },
+    "/staffInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Admin-managed invitations mapping verified Google emails to staff roles and permissions."
+    },
+    "/customerRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/CustomerRequest" },
+      "description": "All incoming customer enquiries, product enquiries, Fabric Finder help requests, consultancy briefs, and placed orders."
+    },
+    "/customerRequests/{requestId}/internal/{entryId}": {
+      "schema": { "$ref": "#/entities/RequestInternalEntry" },
+      "description": "Staff-only internal notes, customer contact logs, quotation logs, and immutable request status history."
+    },
+    "/swatchRequests/{swatchId}": {
+      "schema": { "$ref": "#/entities/SwatchRequest" },
+      "description": "Swatch dispatch queue linked to customer cart, Fabric Finder, and consultancy requests."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/MeasurementBooking" },
+      "description": "Legacy home measurement visit bookings."
+    },
+    "/consultancyBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/ConsultancyBooking" },
+      "description": "At-home swatch consultations, measurement visits, and combined bookings with room-wise specs and customer ownership."
+    },
+    "/consultancyBookings/{bookingId}/internal/{entryId}": {
+      "schema": { "$ref": "#/entities/RequestInternalEntry" },
+      "description": "Staff-only internal notes and visit history on consultancy bookings."
+    },
+    "/consultancyConfig/{docId}": {
+      "schema": { "$ref": "#/entities/ConsultancyAvailabilityConfig" },
+      "description": "Publicly readable service area PIN configuration and appointment slots managed by staff."
+    },
+    "/bookedSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/BookedSlotDoc" },
+      "description": "Non-PII appointment slot availability counts and staff block states."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/FabricOrder" },
+      "description": "Placed customer fabric orders grouped room by room."
+    },
+    "/userSavedData/{uid}": {
+      "schema": { "$ref": "#/entities/UserSavedData" },
+      "description": "Owner-only saved fabrics wishlist and custom room presets."
+    },
+    "/customFabrics/{fabricId}": {
+      "schema": { "type": "object" },
+      "description": "Admin-added catalogue fabrics synced across storefront and Fabric Finder."
+    },
+    "/fabricOverrides/{fabricId}": {
+      "schema": { "type": "object" },
+      "description": "Admin overrides for pricing, roll stock, and Fabric Finder classification attributes."
+    },
+    "/taxonomy/{docId}": {
+      "schema": { "type": "object" },
+      "description": "Editable Fabric Finder taxonomy rules."
+    },
+    "/staffAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/StaffAuditLog" },
+      "description": "Append-only operational audit trail visible to administrators."
+    }
+  }
+}
