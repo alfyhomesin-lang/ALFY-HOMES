@@ -1,5 +1,14 @@
-import { useState, type FormEvent } from 'react';
-import { Plus, Trash2, Upload, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Plus,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { MATERIAL_LABELS } from '../../data/fabrics';
 import {
   getFabricApplications,
@@ -8,23 +17,35 @@ import {
   getFabricTechnique,
   isFabricAvailable,
 } from '../../data/finderTaxonomy';
+import {
+  draftPlainDescription,
+  resolveFabricGalleryPhotos,
+} from '../../lib/fabricCopy';
+import {
+  saveFabricPhotoList,
+  subscribeFabricPhotos,
+} from '../../lib/firestoreService';
 import { compressImageFileToDataUrl } from '../../lib/imageUpload';
-import type {
-  ColourFamily,
-  Fabric,
-  FabricOverride,
-  FabricVariant,
-  FinderUsageId,
-  MaterialType,
-  OpacityLevel,
-  TaxonomyConfig,
-  UseType,
-  WeavePattern,
+import {
+  MAX_FABRIC_PHOTOS,
+  type ColourFamily,
+  type Fabric,
+  type FabricOverride,
+  type FabricPhoto,
+  type FabricVariant,
+  type FinderUsageId,
+  type MaterialType,
+  type OpacityLevel,
+  type StaffMember,
+  type TaxonomyConfig,
+  type UseType,
+  type WeavePattern,
 } from '../../types';
 
 interface StaffCatalogueModalProps {
   fabric: Fabric;
   taxonomy: TaxonomyConfig;
+  currentStaff?: StaffMember | null;
   onClose: () => void;
   onSave: (fabricId: string, patch: Partial<FabricOverride>) => Promise<void>;
 }
@@ -77,6 +98,7 @@ function darkenHex(hex: string, factor = 0.72): string {
 export function StaffCatalogueModal({
   fabric,
   taxonomy,
+  currentStaff,
   onClose,
   onSave,
 }: StaffCatalogueModalProps) {
@@ -84,9 +106,16 @@ export function StaffCatalogueModal({
   const [sku, setSku] = useState(fabric.sku);
   const [tagline, setTagline] = useState(fabric.tagline);
   const [description, setDescription] = useState(fabric.description);
+  const [descriptionDraft, setDescriptionDraft] = useState(
+    fabric.descriptionDraft ?? ''
+  );
+  const [descriptionApproved, setDescriptionApproved] = useState(
+    fabric.descriptionApproved ?? Boolean(fabric.description?.trim())
+  );
   const [composition, setComposition] = useState(fabric.composition);
   const [widthCm, setWidthCm] = useState(String(fabric.widthCm));
   const [gsm, setGsm] = useState(String(fabric.gsm));
+  const [patternRepeat, setPatternRepeat] = useState(fabric.patternRepeat ?? '');
   const [pricePerMetre, setPricePerMetre] = useState(String(fabric.pricePerMetre));
   const [sellingUnit, setSellingUnit] = useState<'metre' | 'yard' | 'piece'>(
     fabric.sellingUnit ?? 'metre'
@@ -120,8 +149,148 @@ export function StaffCatalogueModal({
     fabric.variants.map((v) => ({ ...v }))
   );
 
+  // Multi-photo gallery state (up to 8 photos stored in fabricOverrides/{id}/photos)
+  const [galleryPhotos, setGalleryPhotos] = useState<FabricPhoto[]>(() =>
+    resolveFabricGalleryPhotos(fabric, [])
+  );
+  const [removedPhotoIds, setRemovedPhotoIds] = useState<string[]>([]);
+  const [photosDirty, setPhotosDirty] = useState(false);
+  const [photosLoaded, setPhotosLoaded] = useState(false);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribeFabricPhotos(
+      fabric.id,
+      (remotePhotos) => {
+        if (!photosDirty) {
+          setGalleryPhotos(
+            remotePhotos.length > 0
+              ? remotePhotos
+              : resolveFabricGalleryPhotos(fabric, [])
+          );
+        }
+        setPhotosLoaded(true);
+      },
+      () => {
+        setPhotosLoaded(true);
+      }
+    );
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fabric.id]);
+
+  const handleDraftDescription = () => {
+    const draftSource: Fabric = {
+      ...fabric,
+      name: name.trim() || fabric.name,
+      composition: composition.trim(),
+      material,
+      weave,
+      pattern,
+      opacity,
+      use,
+      applications,
+      widthCm: parseInt(widthCm, 10) || fabric.widthCm,
+      gsm: parseInt(gsm, 10) || fabric.gsm,
+      martindale: martindale.trim() ? parseInt(martindale, 10) || undefined : undefined,
+      careNote: careNote.trim(),
+      patternRepeat: patternRepeat.trim() || undefined,
+    };
+    const drafted = draftPlainDescription(draftSource);
+    setDescriptionDraft(drafted);
+    setDescriptionApproved(false);
+  };
+
+  const handleApproveDraft = () => {
+    if (!descriptionDraft.trim()) return;
+    setDescription(descriptionDraft.trim());
+    setDescriptionDraft('');
+    setDescriptionApproved(true);
+  };
+
+  const handleUploadGalleryFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setError(null);
+    const remaining = MAX_FABRIC_PHOTOS - galleryPhotos.length;
+    if (remaining <= 0) {
+      setError(`You can upload up to ${MAX_FABRIC_PHOTOS} photos per fabric.`);
+      return;
+    }
+
+    const toProcess = Array.from(fileList).slice(0, remaining);
+    if (fileList.length > remaining) {
+      setError(
+        `Only ${remaining} more photo${remaining === 1 ? '' : 's'} can be added (limit is ${MAX_FABRIC_PHOTOS}).`
+      );
+    }
+
+    setUploadingPhotos(true);
+    try {
+      const added: FabricPhoto[] = [];
+      for (const file of toProcess) {
+        const compressed = await compressImageFileToDataUrl(file, {
+          maxDim: 1000,
+          maxLengthChars: 200_000,
+        });
+        added.push({
+          id: `temp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          url: compressed,
+          sortOrder: galleryPhotos.length + added.length,
+          isMain: galleryPhotos.length === 0 && added.length === 0,
+          isIllustrative: false,
+          caption: '',
+        });
+      }
+      if (added.length > 0) {
+        setGalleryPhotos((prev) => [...prev, ...added].slice(0, MAX_FABRIC_PHOTOS));
+        setPhotosDirty(true);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to compress one of the selected photos.'
+      );
+    } finally {
+      setUploadingPhotos(false);
+    }
+  };
+
+  const movePhoto = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= galleryPhotos.length) return;
+    setGalleryPhotos((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next.map((p, i) => ({ ...p, sortOrder: i }));
+    });
+    setPhotosDirty(true);
+  };
+
+  const setMainPhoto = (photoId: string) => {
+    setGalleryPhotos((prev) =>
+      prev.map((p) => ({ ...p, isMain: p.id === photoId }))
+    );
+    setPhotosDirty(true);
+  };
+
+  const removePhoto = (photoId: string) => {
+    setGalleryPhotos((prev) => {
+      const filtered = prev.filter((p) => p.id !== photoId);
+      if (filtered.length > 0 && !filtered.some((p) => p.isMain)) {
+        filtered[0] = { ...filtered[0], isMain: true };
+      }
+      return filtered.map((p, i) => ({ ...p, sortOrder: i }));
+    });
+    if (!photoId.startsWith('temp-') && !photoId.startsWith('legacy-')) {
+      setRemovedPhotoIds((prev) => [...prev, photoId]);
+    }
+    setPhotosDirty(true);
+  };
 
   const handleUploadImage = async (
     file: File | undefined,
@@ -193,14 +362,33 @@ export function StaffCatalogueModal({
 
     setSaving(true);
     try {
+      let nextMainPhotoUrl = photoUrl.trim() || undefined;
+      if (photosDirty && currentStaff) {
+        const savedMain = await saveFabricPhotoList(
+          fabric.id,
+          galleryPhotos,
+          removedPhotoIds,
+          currentStaff
+        );
+        // Sync main photo URL onto the override doc only if it fits comfortably (< 180k chars)
+        if (savedMain && savedMain.length <= 220_000) {
+          nextMainPhotoUrl = savedMain;
+        } else if (galleryPhotos.length === 0) {
+          nextMainPhotoUrl = '';
+        }
+      }
+
       await onSave(fabric.id, {
         name: name.trim(),
         sku: sku.trim() || fabric.sku,
         tagline: tagline.trim() || fabric.tagline,
-        description: description.trim() || fabric.description,
+        description: description.trim(),
+        descriptionDraft: descriptionDraft.trim() || '',
+        descriptionApproved,
         composition: composition.trim() || fabric.composition,
         widthCm: parsedWidth,
         gsm: parsedGsm,
+        patternRepeat: patternRepeat.trim() || '',
         pricePerMetre: parsedPrice,
         sellingUnit,
         swatchAvailable,
@@ -216,7 +404,7 @@ export function StaffCatalogueModal({
         martindale: parsedMartindale,
         easyCare,
         careNote: careNote.trim() || fabric.careNote,
-        photoUrl: photoUrl.trim() || undefined,
+        photoUrl: nextMainPhotoUrl,
         lifestylePhotoUrl: lifestylePhotoUrl.trim() || undefined,
         finderTags: finderTags
           .split(',')
@@ -343,15 +531,62 @@ export function StaffCatalogueModal({
                 className="w-full bg-[#F5F4F1] border border-[#D8D6D1] px-3 py-2 text-[#171717]"
               />
             </label>
-            <label className="sm:col-span-2 block">
-              <span className="block text-[#52504D] mb-1">Full Description</span>
+            <div className="sm:col-span-2 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[#52504D] font-medium">
+                  Live Description (visible to customers)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDraftDescription}
+                  className="border border-[#171717] bg-white hover:bg-[#F5F4F1] px-2.5 py-1 text-[11px] font-medium text-[#171717] cursor-pointer"
+                >
+                  Draft from saved data
+                </button>
+              </div>
               <textarea
-                rows={2}
+                rows={3}
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  setDescriptionApproved(true);
+                }}
+                placeholder="2–3 plain lines covering how it looks and feels, where it suits, and one thing to know before buying."
                 className="w-full bg-[#F5F4F1] border border-[#D8D6D1] px-3 py-2 text-[#171717]"
               />
-            </label>
+              {descriptionDraft && (
+                <div className="border border-[#A7957E] bg-[#FAF8F4] p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-mono uppercase tracking-[0.1em] text-[#6D5B42]">
+                      Draft — not visible to customers until approved
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleApproveDraft}
+                        className="inline-flex items-center gap-1 bg-[#171717] text-white px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>Approve &amp; publish</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDescriptionDraft('')}
+                        className="px-2 py-1 text-[11px] text-[#52504D] hover:text-[#171717] cursor-pointer"
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={descriptionDraft}
+                    onChange={(e) => setDescriptionDraft(e.target.value)}
+                    className="w-full bg-white border border-[#D8D6D1] px-3 py-2 text-[#171717]"
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Specifications */}
@@ -497,6 +732,19 @@ export function StaffCatalogueModal({
                 className="w-full bg-[#F5F4F1] border border-[#D8D6D1] px-3 py-2 font-mono text-[#171717]"
               />
             </label>
+
+            <label className="block col-span-2 sm:col-span-2">
+              <span className="block text-[#52504D] mb-1">
+                Pattern Repeat (leave blank if plain / unknown)
+              </span>
+              <input
+                type="text"
+                value={patternRepeat}
+                onChange={(e) => setPatternRepeat(e.target.value)}
+                placeholder="e.g., 32 cm vertical · 18 cm horizontal"
+                className="w-full bg-[#F5F4F1] border border-[#D8D6D1] px-3 py-2 text-[#171717]"
+              />
+            </label>
           </div>
 
           {/* Applications, Status Toggles & Tags */}
@@ -562,53 +810,230 @@ export function StaffCatalogueModal({
             </label>
           </div>
 
-          {/* Photography */}
-          <div className="pt-2 border-t border-[#D8D6D1] grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <span className="block text-[#52504D]">Primary Fabric Photo URL</span>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={photoUrl}
-                  onChange={(e) => setPhotoUrl(e.target.value)}
-                  placeholder="/src/assets/images/... or https://..."
-                  className="flex-1 bg-[#F5F4F1] border border-[#D8D6D1] px-3 py-2 text-[#171717]"
-                />
-                <label className="inline-flex items-center gap-1 px-3 py-2 border border-[#D8D6D1] bg-white hover:border-[#171717] cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Upload</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(e) => handleUploadImage(e.target.files?.[0], 'primary')}
-                  />
-                </label>
+          {/* Multi-Photo Gallery (up to 8 photos) */}
+          <div className="pt-3 border-t border-[#D8D6D1] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-medium text-[#171717]">
+                  Fabric Photos ({galleryPhotos.length}/{MAX_FABRIC_PHOTOS})
+                </p>
+                <p className="text-[11px] text-[#6D6A65]">
+                  Upload up to {MAX_FABRIC_PHOTOS} photos, choose the main photo, reorder, link to a colour, or mark illustrative room scenes. Compressed automatically.
+                </p>
               </div>
+              <label
+                className={`inline-flex items-center gap-1.5 px-3 py-2 border text-[11px] font-medium ${
+                  galleryPhotos.length >= MAX_FABRIC_PHOTOS || uploadingPhotos
+                    ? 'border-[#D8D6D1] bg-[#F5F4F1] text-[#8E8A82] cursor-not-allowed'
+                    : 'border-[#171717] bg-[#171717] text-white hover:bg-black cursor-pointer'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>
+                  {uploadingPhotos ? 'Compressing...' : 'Upload Photos'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={
+                    galleryPhotos.length >= MAX_FABRIC_PHOTOS || uploadingPhotos
+                  }
+                  className="sr-only"
+                  onChange={(e) => {
+                    void handleUploadGalleryFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
             </div>
 
-            <div className="space-y-1.5">
-              <span className="block text-[#52504D]">Lifestyle Room Photo URL</span>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={lifestylePhotoUrl}
-                  onChange={(e) => setLifestylePhotoUrl(e.target.value)}
-                  placeholder="/src/assets/images/... or https://..."
-                  className="flex-1 bg-[#F5F4F1] border border-[#D8D6D1] px-3 py-2 text-[#171717]"
-                />
-                <label className="inline-flex items-center gap-1 px-3 py-2 border border-[#D8D6D1] bg-white hover:border-[#171717] cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Upload</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(e) => handleUploadImage(e.target.files?.[0], 'lifestyle')}
-                  />
-                </label>
+            {!photosLoaded ? (
+              <p className="text-[11px] text-[#6D6A65]">Loading saved photos...</p>
+            ) : galleryPhotos.length === 0 ? (
+              <p className="text-[11px] text-[#6D6A65] bg-[#F5F4F1] border border-[#D8D6D1] p-3">
+                No photos uploaded yet. Use &ldquo;Upload Photos&rdquo; to add up to {MAX_FABRIC_PHOTOS} images.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {galleryPhotos.map((photo, idx) => (
+                  <div
+                    key={photo.id}
+                    className={`grid grid-cols-12 gap-2.5 items-center border p-2 ${
+                      photo.isMain
+                        ? 'border-[#171717] bg-[#FAF9F7]'
+                        : 'border-[#D8D6D1] bg-[#F5F4F1]'
+                    }`}
+                  >
+                    <img
+                      src={photo.url}
+                      alt={photo.caption || `Photo ${idx + 1}`}
+                      loading="lazy"
+                      className="col-span-3 sm:col-span-2 w-full h-16 object-cover border border-black/10 bg-white"
+                    />
+                    <div className="col-span-9 sm:col-span-6 space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setMainPhoto(photo.id)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 border text-[10.5px] font-medium cursor-pointer ${
+                            photo.isMain
+                              ? 'bg-[#171717] text-white border-[#171717]'
+                              : 'bg-white text-[#171717] border-[#D8D6D1] hover:border-[#171717]'
+                          }`}
+                        >
+                          <Star
+                            className="w-3 h-3"
+                            fill={photo.isMain ? 'currentColor' : 'none'}
+                          />
+                          <span>{photo.isMain ? 'Main photo' : 'Set main'}</span>
+                        </button>
+                        <label className="inline-flex items-center gap-1 text-[10.5px] text-[#52504D] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(photo.isIllustrative)}
+                            onChange={(e) => {
+                              setGalleryPhotos((prev) =>
+                                prev.map((p) =>
+                                  p.id === photo.id
+                                    ? { ...p, isIllustrative: e.target.checked }
+                                    : p
+                                )
+                              );
+                              setPhotosDirty(true);
+                            }}
+                          />
+                          <span>Illustrative room image</span>
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <select
+                          aria-label={`Link photo ${idx + 1} to colour`}
+                          value={photo.variantId ?? ''}
+                          onChange={(e) => {
+                            const nextVar = e.target.value || undefined;
+                            setGalleryPhotos((prev) =>
+                              prev.map((p) =>
+                                p.id === photo.id
+                                  ? { ...p, variantId: nextVar }
+                                  : p
+                              )
+                            );
+                            setPhotosDirty(true);
+                          }}
+                          className="bg-white border border-[#D8D6D1] px-2 py-1 text-[11px] text-[#171717]"
+                        >
+                          <option value="">All colours / general</option>
+                          {variants.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              Colour: {v.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={photo.caption ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setGalleryPhotos((prev) =>
+                              prev.map((p) =>
+                                p.id === photo.id ? { ...p, caption: val } : p
+                              )
+                            );
+                            setPhotosDirty(true);
+                          }}
+                          placeholder="Short caption (optional)"
+                          className="bg-white border border-[#D8D6D1] px-2 py-1 text-[11px] text-[#171717]"
+                        />
+                      </div>
+                    </div>
+                    <div className="col-span-12 sm:col-span-4 flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => movePhoto(idx, -1)}
+                        aria-label={`Move photo ${idx + 1} up`}
+                        className="p-1.5 border border-[#D8D6D1] bg-white disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === galleryPhotos.length - 1}
+                        onClick={() => movePhoto(idx, 1)}
+                        aria-label={`Move photo ${idx + 1} down`}
+                        className="p-1.5 border border-[#D8D6D1] bg-white disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(photo.id)}
+                        aria-label={`Delete photo ${idx + 1}`}
+                        className="p-1.5 border border-[#E6C5C5] bg-white text-[#8A2C2C] hover:bg-[#F9EDED] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
+            )}
+
+            {/* Legacy Single URL Fallback Inputs (collapsible) */}
+            <details className="text-[11px] text-[#52504D]">
+              <summary className="cursor-pointer hover:text-[#171717]">
+                Legacy single photo URL fields (kept for backward compatibility)
+              </summary>
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <span className="block">Primary Photo URL</span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={photoUrl}
+                      onChange={(e) => setPhotoUrl(e.target.value)}
+                      placeholder="/src/assets/images/... or https://..."
+                      className="flex-1 bg-[#F5F4F1] border border-[#D8D6D1] px-2.5 py-1.5 text-[#171717]"
+                    />
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#D8D6D1] bg-white cursor-pointer">
+                      <Upload className="w-3 h-3" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={(e) =>
+                          handleUploadImage(e.target.files?.[0], 'primary')
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="block">Room / Lifestyle Photo URL</span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={lifestylePhotoUrl}
+                      onChange={(e) => setLifestylePhotoUrl(e.target.value)}
+                      placeholder="/src/assets/images/... or https://..."
+                      className="flex-1 bg-[#F5F4F1] border border-[#D8D6D1] px-2.5 py-1.5 text-[#171717]"
+                    />
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#D8D6D1] bg-white cursor-pointer">
+                      <Upload className="w-3 h-3" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={(e) =>
+                          handleUploadImage(e.target.files?.[0], 'lifestyle')
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
 
           {/* Shade Variants */}

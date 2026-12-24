@@ -3,21 +3,33 @@
 @layer base {
   :root {
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --font-serif: 'Bodoni Moda', Georgia, 'Times New Roman', serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
-    --alfy-black: #111111;
-    --alfy-white: #FFFFFF;
-    --alfy-warm: #F6F5F2;
-    --alfy-grey: #D6D6D3;
-    --alfy-taupe: #A7957E;
-    --alfy-muted: #66635E;
+    /* ALFY HOMES Core Palette */
+    --alfy-ivory: #F7F2EA;
+    --alfy-surface: #FBF8F3;
+    --alfy-charcoal: #2B2B2B;
+    --alfy-wine: #7A1F32;
+    --alfy-wine-hover: #611827;
+    --alfy-gold: #B08D57;
+    --alfy-sage: #DDE2D5;
+    --alfy-sage-soft: #E8ECE2;
+    --alfy-border: #D9D1C4;
+    --alfy-muted: #5C5852;
+
+    /* Legacy variable aliases synced to the new palette */
+    --alfy-black: #2B2B2B;
+    --alfy-white: #F7F2EA;
+    --alfy-warm: #EFE9DE;
+    --alfy-grey: #D9D1C4;
+    --alfy-taupe: #B08D57;
   }
 
   html {
-    background-color: var(--alfy-white);
-    color: var(--alfy-black);
+    background-color: var(--alfy-ivory);
+    color: var(--alfy-charcoal);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -25,9 +37,10 @@
   }
 
   body {
-    background-color: var(--alfy-white);
-    color: var(--alfy-black);
+    background-color: var(--alfy-ivory);
+    color: var(--alfy-charcoal);
     overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
 
   /* Architectural bold geometric sans for primary display headings */
@@ -37,8 +50,8 @@
   }
 
   ::selection {
-    background-color: #111111;
-    color: #FFFFFF;
+    background-color: #7A1F32;
+    color: #F7F2EA;
   }
 }
 
@@ -55,11 +68,15 @@
 }
 
 .bg-page-gradient {
-  background-color: #FFFFFF;
+  background-color: #F7F2EA;
 }
 
 .bg-studio-warm {
-  background-color: #F6F5F2;
+  background-color: #EFE9DE;
+}
+
+.bg-section-sage {
+  background-color: #DDE2D5;
 }
 
 /* Smooth architectural keyframes (compositor-only opacity & transform, 350-500ms) */
@@ -146,6 +163,14 @@
   animation: fade-in-quick 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.animate-fade-in-quick {
+  animation: fade-in-quick 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 .reveal-section {
   opacity: 0;
   transform: translate3d(0, 18px, 0);
@@ -164,6 +189,208 @@
   transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes sofa-progress-fill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-sofa-progress {
+  transform-origin: left center;
+  animation: sofa-progress-fill 3000ms linear forwards;
+}
+
+/* Opening Cover 3D Float & Soft Floor Shadow (transform + opacity only) */
+@keyframes cover-object-3d-float {
+  0% {
+    transform: perspective(1200px) rotateY(-3.5deg) rotateX(1.2deg) translate3d(0, 3px, 0);
+  }
+  50% {
+    transform: perspective(1200px) rotateY(0deg) rotateX(-1deg) translate3d(0, -6px, 12px);
+  }
+  100% {
+    transform: perspective(1200px) rotateY(3.5deg) rotateX(1deg) translate3d(0, 2px, 4px);
+  }
+}
+
+@keyframes cover-floor-shadow-breathe {
+  0% {
+    opacity: 0.88;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  50% {
+    opacity: 0.58;
+    transform: translate3d(0, 0, 0) scale3d(0.86, 0.84, 1);
+  }
+  100% {
+    opacity: 0.84;
+    transform: translate3d(0, 0, 0) scale3d(0.98, 0.96, 1);
+  }
+}
+
+.cover-object-float {
+  transform-style: preserve-3d;
+  animation: cover-object-3d-float 6.4s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  will-change: transform;
+}
+
+.cover-floor-shadow {
+  animation: cover-floor-shadow-breathe 6.4s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  will-change: transform, opacity;
+}
+
+/* Fine woven #7A1F32 wine fabric texture (static layers; only transform/opacity animated) */
+.wine-woven-panel {
+  background-color: #7A1F32;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(247, 242, 234, 0.05) 0px,
+      rgba(247, 242, 234, 0.05) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(36, 6, 14, 0.16) 0px,
+      rgba(36, 6, 14, 0.16) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(176, 141, 87, 0.055) 0px,
+      rgba(176, 141, 87, 0.055) 1px,
+      transparent 1px,
+      transparent 6px
+    );
+}
+
+/* Stitching Transition (~2.52s total): only transform, opacity, and stroke-dashoffset */
+@keyframes cover-ivory-backdrop-fade {
+  0%, 24% {
+    opacity: 1;
+  }
+  28%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cover-panel-left-stitch {
+  0% {
+    transform: translate3d(-102%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  24% {
+    transform: translate3d(0, 0, 0);
+  }
+  75% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  100% {
+    transform: translate3d(-102%, 0, 0);
+  }
+}
+
+@keyframes cover-panel-right-stitch {
+  0% {
+    transform: translate3d(102%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  24% {
+    transform: translate3d(0, 0, 0);
+  }
+  75% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  100% {
+    transform: translate3d(102%, 0, 0);
+  }
+}
+
+@keyframes cover-seam-visibility {
+  0%, 22% {
+    opacity: 0;
+  }
+  25%, 75% {
+    opacity: 1;
+  }
+  82%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cover-stitch-draw {
+  0% {
+    stroke-dashoffset: 1000;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cover-needle-travel {
+  0% {
+    transform: translate3d(0, -100%, 0);
+  }
+  100% {
+    transform: translate3d(0, 0%, 0);
+  }
+}
+
+@keyframes cover-needle-fade {
+  0%, 21% {
+    opacity: 0;
+  }
+  25%, 68% {
+    opacity: 1;
+  }
+  73%, 100% {
+    opacity: 0;
+  }
+}
+
+.cover-ivory-exiting {
+  animation: cover-ivory-backdrop-fade 2520ms linear both;
+  will-change: opacity;
+}
+
+.cover-panel-left {
+  animation: cover-panel-left-stitch 2520ms both;
+  will-change: transform;
+}
+
+.cover-panel-right {
+  animation: cover-panel-right-stitch 2520ms both;
+  will-change: transform;
+}
+
+.cover-seam-group {
+  animation: cover-seam-visibility 2520ms linear both;
+  will-change: opacity;
+}
+
+.cover-stitch-path {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  animation: cover-stitch-draw 1120ms cubic-bezier(0.37, 0, 0.63, 1) 600ms both;
+}
+
+.cover-needle-carrier {
+  animation: cover-needle-travel 1120ms cubic-bezier(0.37, 0, 0.63, 1) 600ms both;
+  will-change: transform;
+}
+
+.cover-needle-visibility {
+  animation: cover-needle-fade 2520ms linear both;
+  will-change: opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-cover-zoom,
   .animate-page-enter,
@@ -173,6 +400,17 @@
   .animate-stagger-2,
   .animate-stagger-3,
   .animate-mega-enter,
+  .animate-fade-in-quick,
+  .animate-sofa-progress,
+  .cover-object-float,
+  .cover-floor-shadow,
+  .cover-ivory-exiting,
+  .cover-panel-left,
+  .cover-panel-right,
+  .cover-seam-group,
+  .cover-stitch-path,
+  .cover-needle-carrier,
+  .cover-needle-visibility,
   .reveal-section {
     animation: none !important;
     transition: none !important;

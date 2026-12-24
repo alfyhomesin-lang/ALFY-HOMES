@@ -10,12 +10,9 @@ import {
   Layers,
   Lock,
   LogOut,
-  MapPin,
-  Package,
   Plus,
   Search,
   ShoppingBag,
-  SlidersHorizontal,
   Trash2,
   Upload,
   Users,
@@ -27,7 +24,6 @@ import {
   formatINR,
 } from '../data/fabrics';
 import {
-  getFabricApplications,
   getFabricCategory,
   getFabricPattern,
   getFabricTechnique,
@@ -48,7 +44,6 @@ import {
 import {
   MEDIA_ASSETS,
   type BookedSlotDoc,
-  type BookingStatus,
   type ColourFamily,
   type ConsultancyAvailabilityConfig,
   type ConsultancyBooking,
@@ -106,27 +101,18 @@ const SWATCH_PIPELINE: SwatchStatus[] = [
   'Cancelled',
 ];
 
-const BOOKING_PIPELINE: BookingStatus[] = [
-  'New',
-  'Confirmed',
-  'Completed',
-  'Cancelled',
-];
-
 const REQUEST_CATEGORIES: (CustomerRequestCategory | 'All')[] = [
   'All',
-  'Fabric enquiry',
+  'Order placed',
   'Swatch request',
-  'Product enquiry',
+  'Combined Consultation',
+  'At-Home Swatch Consultation',
+  'Measurement Visit',
+  'Fabric enquiry',
   'Curtain enquiry',
   'Sheer enquiry',
   'Upholstery enquiry',
-  'Custom requirement',
   'General enquiry',
-  'At-Home Swatch Consultation',
-  'Measurement Visit',
-  'Combined Consultation',
-  'Order placed',
 ];
 
 const REQUEST_STATUS_FILTERS: (CustomerRequestStatus | 'All')[] = [
@@ -171,13 +157,9 @@ type StaffTab =
   | 'overview'
   | 'inbox'
   | 'consultancy'
-  | 'coverage'
   | 'orders'
-  | 'swatches'
   | 'customers'
-  | 'bookings'
   | 'inventory'
-  | 'taxonomy'
   | 'hero'
   | 'team';
 
@@ -352,6 +334,8 @@ export function StaffPage({
   onInspectFabric,
 }: StaffPageProps) {
   const [activeTab, setActiveTab] = useState<StaffTab>('overview');
+  const [visitSubTab, setVisitSubTab] = useState<'visits' | 'rules'>('visits');
+  const [orderSubTab, setOrderSubTab] = useState<'orders' | 'swatches'>('orders');
   const [reelIdx, setReelIdx] = useState(0);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
@@ -361,9 +345,10 @@ export function StaffPage({
   const [reqStatus, setReqStatus] = useState<CustomerRequestStatus | 'All'>('All');
   const [reqDateRange, setReqDateRange] = useState<'all' | 'today' | '7d' | '30d'>('all');
   const [reqSpecificDate, setReqSpecificDate] = useState('');
-  const [selectedRequest, setSelectedRequest] = useState<CustomerRequest | null>(null);
+  const [reqViewFilter, setReqViewFilter] = useState<'all' | 'orders' | 'consultancies' | 'swatches'>('all');
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
 
-  // Swatch tab controls & buffered text edits
+  // Swatch queue controls & buffered text edits
   const [swatchSearch, setSwatchSearch] = useState('');
   const [swatchFilter, setSwatchFilter] = useState<SwatchStatus | 'All'>('All');
   const [showNewSwatchForm, setShowNewSwatchForm] = useState(false);
@@ -381,24 +366,6 @@ export function StaffPage({
   const [msNotes, setMsNotes] = useState('');
   const [msError, setMsError] = useState<string | null>(null);
 
-  // Legacy Booking tab controls
-  const [bookingSearch, setBookingSearch] = useState('');
-  const [bookingFilter, setBookingFilter] = useState<BookingStatus | 'All'>('All');
-  const [showNewBookingForm, setShowNewBookingForm] = useState(false);
-  const [mbName, setMbName] = useState('');
-  const [mbPhone, setMbPhone] = useState('');
-  const [mbAddress, setMbAddress] = useState('');
-  const [mbDate, setMbDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().slice(0, 10);
-  });
-  const [mbSlot, setMbSlot] = useState('11:00 AM – 01:00 PM');
-  const [mbRoom, setMbRoom] = useState('Living Room');
-  const [mbDetail, setMbDetail] = useState('');
-  const [mbNotes, setMbNotes] = useState('');
-  const [mbError, setMbError] = useState<string | null>(null);
-
   // Inventory tab controls
   const [invSearch, setInvSearch] = useState('');
   const [invMaterial, setInvMaterial] = useState<MaterialType | 'all'>('all');
@@ -413,41 +380,32 @@ export function StaffPage({
 
   // Add new fabric form
   const [nfName, setNfName] = useState('');
-  const [nfBrand, setNfBrand] = useState('ALFY Studio');
+  const [nfBrand] = useState('ALFY Studio');
   const [nfSku, setNfSku] = useState('');
   const [nfPrice, setNfPrice] = useState('1450');
-  const [nfWidth, setNfWidth] = useState('280');
-  const [nfGsm, setNfGsm] = useState('280');
-  const [nfComp, setNfComp] = useState('100% Linen');
+  const [nfWidth] = useState('280');
+  const [nfGsm] = useState('280');
+  const [nfComp] = useState('100% Linen');
   const [nfMaterial, setNfMaterial] = useState<MaterialType>('linen');
   const [nfOpacity, setNfOpacity] = useState<OpacityLevel>('light-filtering');
   const [nfUse, setNfUse] = useState<UseType>('curtains');
   const [nfWeave, setNfWeave] = useState<WeavePattern>('linen-slub');
-  const [nfColourFamily, setNfColourFamily] = useState<ColourFamily>('neutral');
+  const [nfColourFamily] = useState<ColourFamily>('neutral');
   const [nfShadeName, setNfShadeName] = useState('Warm Sand');
   const [nfHex, setNfHex] = useState('#CBBFA8');
   const [nfStock, setNfStock] = useState('40');
-  const [nfEasyCare, setNfEasyCare] = useState(true);
+  const [nfEasyCare] = useState(true);
   const [nfCategory, setNfCategory] = useState<FabricCategoryId>('linen');
-  const [nfTechnique, setNfTechnique] = useState<TechniqueId>('plain');
-  const [nfPattern, setNfPattern] = useState<PatternId>('plain');
+  const [nfTechnique] = useState<TechniqueId>('plain');
+  const [nfPattern] = useState<PatternId>('plain');
   const [nfApps, setNfApps] = useState<FinderUsageId[]>(['curtains']);
-  const [nfIntensity, setNfIntensity] = useState<
+  const [nfIntensity] = useState<
     'heavy-regular' | 'light-decorative' | 'drapery'
   >('drapery');
-  const [nfSheerPrivacy, setNfSheerPrivacy] = useState(false);
+  const [nfSheerPrivacy] = useState(false);
   const [nfPhotoUrl, setNfPhotoUrl] = useState('');
   const [nfTags, setNfTags] = useState('');
   const [nfError, setNfError] = useState<string | null>(null);
-
-  // Taxonomy tab quick-add inputs
-  const [newTypeLabel, setNewTypeLabel] = useState('');
-  const [newTypeExp, setNewTypeExp] = useState('');
-  const [newPatLabel, setNewPatLabel] = useState('');
-  const [newPatTechs, setNewPatTechs] = useState<TechniqueId[]>([
-    'printed',
-    'jacquard',
-  ]);
 
   const currentStaff =
     staffSession.status === 'authorized' ? staffSession.member : null;
@@ -826,12 +784,75 @@ export function StaffPage({
     showFlash(`CSV import complete: ${updatedCount} updated, ${createdCount} added.`);
   };
 
+  const consultancyById = useMemo(() => {
+    const map = new Map<string, ConsultancyBooking>();
+    for (const c of consultancyBookings) {
+      map.set(c.id, c);
+    }
+    return map;
+  }, [consultancyBookings]);
+
+  const orderById = useMemo(() => {
+    const map = new Map<string, FabricOrder>();
+    for (const o of orders) {
+      map.set(o.id, o);
+    }
+    return map;
+  }, [orders]);
+
+  const swatchById = useMemo(() => {
+    const map = new Map<string, SwatchRequest>();
+    for (const s of swatchRequests) {
+      map.set(s.id, s);
+    }
+    return map;
+  }, [swatchRequests]);
+
+  const selectedRequest = useMemo(
+    () =>
+      selectedRequestId
+        ? (customerRequests.find((r) => r.id === selectedRequestId) ?? null)
+        : null,
+    [customerRequests, selectedRequestId]
+  );
+
+  const isOrderRequest = (r: CustomerRequest) =>
+    r.category === 'Order placed' || Boolean(r.linkedOrderId);
+
+  const isConsultancyRequest = (r: CustomerRequest) =>
+    Boolean(r.linkedBookingId && consultancyById.has(r.linkedBookingId)) ||
+    r.category === 'Combined Consultation' ||
+    r.category === 'Measurement Visit' ||
+    r.category === 'At-Home Swatch Consultation';
+
+  const isSwatchRequest = (r: CustomerRequest) =>
+    r.category === 'Swatch request' || Boolean(r.linkedSwatchId);
+
+  const orderRequestCount = useMemo(
+    () => customerRequests.filter((r) => isOrderRequest(r)).length,
+    [customerRequests]
+  );
+
+  const consultancyRequestCount = useMemo(
+    () => customerRequests.filter((r) => isConsultancyRequest(r)).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customerRequests, consultancyById]
+  );
+
+  const swatchRequestCount = useMemo(
+    () => customerRequests.filter((r) => isSwatchRequest(r)).length,
+    [customerRequests]
+  );
+
   const visibleRequests = useMemo(() => {
     const q = reqSearch.trim().toLowerCase();
     const now = Date.now();
     const todayStr = new Date().toISOString().slice(0, 10);
 
     return customerRequests.filter((r) => {
+      if (reqViewFilter === 'orders' && !isOrderRequest(r)) return false;
+      if (reqViewFilter === 'consultancies' && !isConsultancyRequest(r)) return false;
+      if (reqViewFilter === 'swatches' && !isSwatchRequest(r)) return false;
       if (reqCategory !== 'All' && r.category !== reqCategory) return false;
       if (reqStatus !== 'All' && r.status !== reqStatus) return false;
 
@@ -866,7 +887,17 @@ export function StaffPage({
         .toLowerCase()
         .includes(q);
     });
-  }, [customerRequests, reqCategory, reqStatus, reqDateRange, reqSpecificDate, reqSearch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    customerRequests,
+    reqViewFilter,
+    consultancyById,
+    reqCategory,
+    reqStatus,
+    reqDateRange,
+    reqSpecificDate,
+    reqSearch,
+  ]);
 
   const visibleSwatches = useMemo(() => {
     const q = swatchSearch.trim().toLowerCase();
@@ -885,18 +916,6 @@ export function StaffPage({
         .includes(q);
     });
   }, [swatchRequests, swatchFilter, swatchSearch]);
-
-  const visibleBookings = useMemo(() => {
-    const q = bookingSearch.trim().toLowerCase();
-    return bookings.filter((b) => {
-      if (bookingFilter !== 'All' && b.status !== bookingFilter) return false;
-      if (!q) return true;
-      return [b.reference, b.customerName, b.phone, b.address]
-        .join(' ')
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [bookings, bookingFilter, bookingSearch]);
 
   const visibleInventory = useMemo(() => {
     const q = invSearch.trim().toLowerCase();
@@ -956,41 +975,6 @@ export function StaffPage({
     setMsNotes('');
     setShowNewSwatchForm(false);
     showFlash('Manual swatch request logged.');
-  };
-
-  const handleManualBookingSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setMbError(null);
-    if (mbName.trim().length < 2) {
-      setMbError('Enter the customer name.');
-      return;
-    }
-    if (!isValidIndianMobile(mbPhone)) {
-      setMbError('Enter a valid 10-digit Indian mobile number.');
-      return;
-    }
-    if (mbAddress.trim().length < 8) {
-      setMbError('Enter the full address.');
-      return;
-    }
-    await onCreateManualBooking({
-      customerName: mbName.trim(),
-      phone: normalizeIndianMobile(mbPhone),
-      address: mbAddress.trim(),
-      preferredDate: mbDate,
-      timeSlot: mbSlot,
-      roomName: mbRoom.trim() || 'Living Room',
-      roomDetail: mbDetail.trim(),
-      assignedTo: '',
-      notes: mbNotes.trim(),
-    });
-    setMbName('');
-    setMbPhone('');
-    setMbAddress('');
-    setMbDetail('');
-    setMbNotes('');
-    setShowNewBookingForm(false);
-    showFlash('Legacy booking logged.');
   };
 
   const handleAddFabricSubmit = async (e: FormEvent) => {
@@ -1183,36 +1167,26 @@ export function StaffPage({
     },
     {
       id: 'inbox',
-      label: 'Requests Inbox',
+      label: 'Requests',
       count: customerRequests.length,
       highlight: kpis.newRequests,
       Icon: Inbox,
     },
     {
       id: 'consultancy',
-      label: 'Consultancy Visits',
+      label: 'Visits & PINs',
       count: consultancyBookings.length,
       highlight: consultancyBookings.filter((b) => b.status === 'New').length,
       Icon: Calendar,
     },
     {
-      id: 'coverage',
-      label: 'PIN & Slot Rules',
-      Icon: MapPin,
-    },
-    {
       id: 'orders',
-      label: 'Room Orders',
-      count: orders.length,
-      highlight: orders.filter((o) => o.status === 'Placed').length,
+      label: 'Orders & Swatches',
+      count: orders.length + swatchRequests.length,
+      highlight:
+        orders.filter((o) => o.status === 'Placed').length +
+        swatchRequests.filter((s) => s.status === 'New').length,
       Icon: ShoppingBag,
-    },
-    {
-      id: 'swatches',
-      label: 'Swatches Queue',
-      count: swatchRequests.length,
-      highlight: swatchRequests.filter((s) => s.status === 'New').length,
-      Icon: Package,
     },
     {
       id: 'customers',
@@ -1221,27 +1195,15 @@ export function StaffPage({
       Icon: Users,
     },
     {
-      id: 'bookings',
-      label: 'Legacy Bookings',
-      count: bookings.length,
-      Icon: Calendar,
-    },
-    {
       id: 'inventory',
-      label: 'Inventory',
+      label: 'Catalogue & Stock',
       count: fabrics.length,
       highlight: kpis.lowStockVariants.length,
       Icon: Layers,
     },
     {
-      id: 'taxonomy',
-      label: 'Finder Rules',
-      count: taxonomy.fabricTypes.filter((t) => t.enabled).length,
-      Icon: SlidersHorizontal,
-    },
-    {
       id: 'hero',
-      label: 'Hero & Editorial',
+      label: 'Storefront',
       Icon: Layers,
     },
     ...(currentStaff.role === 'ADMIN'
@@ -1265,6 +1227,8 @@ export function StaffPage({
             key={item.label}
             src={item.src}
             alt={item.label}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${
               idx === reelIdx
@@ -1422,7 +1386,10 @@ export function StaffPage({
                 <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-l border-[#EAEAEA] bg-white">
                   <button
                     type="button"
-                    onClick={() => setActiveTab('consultancy')}
+                    onClick={() => {
+                      setActiveTab('consultancy');
+                      setVisitSubTab('visits');
+                    }}
                     className="border-r border-b border-[#EAEAEA] p-4 text-left hover:bg-[#FAFAFA] cursor-pointer"
                   >
                     <p className="text-[11px] text-[#888888]">
@@ -1434,7 +1401,10 @@ export function StaffPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('orders')}
+                    onClick={() => {
+                      setActiveTab('orders');
+                      setOrderSubTab('orders');
+                    }}
                     className="border-r border-b border-[#EAEAEA] p-4 text-left hover:bg-[#FAFAFA] cursor-pointer"
                   >
                     <p className="text-[11px] text-[#888888]">
@@ -1446,7 +1416,10 @@ export function StaffPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('swatches')}
+                    onClick={() => {
+                      setActiveTab('orders');
+                      setOrderSubTab('swatches');
+                    }}
                     className="border-r border-b border-[#EAEAEA] p-4 text-left hover:bg-[#FAFAFA] cursor-pointer"
                   >
                     <p className="text-[11px] text-[#888888]">
@@ -1496,40 +1469,65 @@ export function StaffPage({
                     {customerRequests
                       .filter((r) => r.status === 'New')
                       .slice(0, 8)
-                      .map((req) => (
-                        <div
-                          key={req.id}
-                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-mono text-[#888888]">
-                              {req.requestCode} · {req.category} ·{' '}
-                              {formatShortDate(req.createdAt)}
-                            </p>
-                            <p className="text-sm font-medium text-[#111111]">
-                              {req.customerName}{' '}
-                              <span className="font-mono text-xs font-normal text-[#555555]">
-                                · {formatIndianMobile(req.phone)}
-                              </span>
-                            </p>
-                            {req.fabricName && (
-                              <p className="text-xs text-[#555555] truncate">
-                                {req.fabricName}
-                                {req.requiredQuantity
-                                  ? ` · ${req.requiredQuantity}`
-                                  : ''}
-                              </p>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedRequest(req)}
-                            className="bg-[#000000] text-white px-3.5 py-1.5 text-xs font-medium cursor-pointer shrink-0"
+                      .map((req) => {
+                        const lo = req.linkedOrderId ? orderById.get(req.linkedOrderId) : undefined;
+                        const ls = req.linkedSwatchId ? swatchById.get(req.linkedSwatchId) : undefined;
+                        const lv = req.linkedBookingId ? consultancyById.get(req.linkedBookingId) : undefined;
+                        return (
+                          <div
+                            key={req.id}
+                            className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                           >
-                            Review &amp; Reply
-                          </button>
-                        </div>
-                      ))}
+                            <div className="min-w-0 space-y-1">
+                              <p className="text-[11px] font-mono text-[#888888]">
+                                {req.requestCode} · {req.category} ·{' '}
+                                {formatShortDate(req.createdAt)}
+                              </p>
+                              <p className="text-sm font-medium text-[#111111]">
+                                {req.customerName}{' '}
+                                <span className="font-mono text-xs font-normal text-[#555555]">
+                                  · {formatIndianMobile(req.phone)}
+                                </span>
+                              </p>
+                              {req.fabricName && (
+                                <p className="text-xs text-[#555555] truncate">
+                                  {req.fabricName}
+                                  {req.requiredQuantity
+                                    ? ` · ${req.requiredQuantity}`
+                                    : ''}
+                                </p>
+                              )}
+                              {(lo || ls || lv) && (
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {lo && (
+                                    <span className="px-2 py-0.5 text-[10px] font-mono border border-[#EAEAEA] bg-[#FAFAFA] text-[#111111]">
+                                      Order: {lo.status}
+                                      {lo.measurementNeeded && !lo.measurementsCompleted ? ' · Needs meas.' : ''}
+                                    </span>
+                                  )}
+                                  {ls && (
+                                    <span className="px-2 py-0.5 text-[10px] font-mono border border-[#EAEAEA] bg-[#FAFAFA] text-[#111111]">
+                                      Swatch: {ls.status}
+                                    </span>
+                                  )}
+                                  {lv && (
+                                    <span className="px-2 py-0.5 text-[10px] font-mono border border-[#EAEAEA] bg-[#FAFAFA] text-[#111111]">
+                                      Visit: {lv.status}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedRequestId(req.id)}
+                              className="bg-[#000000] text-white px-3.5 py-1.5 text-xs font-medium cursor-pointer shrink-0"
+                            >
+                              Review &amp; Reply
+                            </button>
+                          </div>
+                        );
+                      })}
                   </div>
                 )}
               </section>
@@ -1683,9 +1681,57 @@ export function StaffPage({
           {activeTab === 'inbox' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-serif text-2xl text-[#111111]">
-                  Customer Requests Inbox ({visibleRequests.length})
-                </h2>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="font-serif text-2xl text-[#111111]">
+                    Customer Requests Inbox ({visibleRequests.length})
+                  </h2>
+                  <div className="inline-flex border border-[#EAEAEA] bg-white p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setReqViewFilter('all')}
+                      className={`px-3 py-1 cursor-pointer ${
+                        reqViewFilter === 'all'
+                          ? 'bg-[#111111] text-white'
+                          : 'text-[#555555] hover:text-[#111111]'
+                      }`}
+                    >
+                      All ({customerRequests.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReqViewFilter('orders')}
+                      className={`px-3 py-1 cursor-pointer ${
+                        reqViewFilter === 'orders'
+                          ? 'bg-[#111111] text-white'
+                          : 'text-[#555555] hover:text-[#111111]'
+                      }`}
+                    >
+                      Orders ({orderRequestCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReqViewFilter('consultancies')}
+                      className={`px-3 py-1 cursor-pointer ${
+                        reqViewFilter === 'consultancies'
+                          ? 'bg-[#111111] text-white'
+                          : 'text-[#555555] hover:text-[#111111]'
+                      }`}
+                    >
+                      Consultancies ({consultancyRequestCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReqViewFilter('swatches')}
+                      className={`px-3 py-1 cursor-pointer ${
+                        reqViewFilter === 'swatches'
+                          ? 'bg-[#111111] text-white'
+                          : 'text-[#555555] hover:text-[#111111]'
+                      }`}
+                    >
+                      Swatches ({swatchRequestCount})
+                    </button>
+                  </div>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-[#888888] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1798,73 +1844,149 @@ export function StaffPage({
                         </td>
                       </tr>
                     ) : (
-                      visibleRequests.map((req) => (
-                        <tr
-                          key={req.id}
-                          className="hover:bg-[#FAFAFA] transition-colors"
-                        >
-                          <td className="p-3 font-mono text-[#111111] whitespace-nowrap">
-                            {req.requestCode}
-                          </td>
-                          <td className="p-3">
-                            <span className="font-medium text-[#111111] block">
-                              {req.customerName}
-                            </span>
-                            <span className="font-mono text-[11px] text-[#555555] block">
-                              +91 {req.phone}
-                            </span>
-                            {req.email && (
-                              <span className="text-[11px] text-[#888888] block truncate max-w-[180px]">
-                                {req.email}
+                      visibleRequests.map((req) => {
+                        const linkedVisit = req.linkedBookingId
+                          ? consultancyById.get(req.linkedBookingId)
+                          : undefined;
+                        const linkedOrder = req.linkedOrderId
+                          ? orderById.get(req.linkedOrderId)
+                          : undefined;
+                        const linkedSwatch = req.linkedSwatchId
+                          ? swatchById.get(req.linkedSwatchId)
+                          : undefined;
+                        return (
+                          <tr
+                            key={req.id}
+                            className="hover:bg-[#FAFAFA] transition-colors"
+                          >
+                            <td className="p-3 font-mono text-[#111111] whitespace-nowrap">
+                              <span className="block">{req.requestCode}</span>
+                              {linkedOrder && (
+                                <span className="text-[10.5px] text-[#6D6A65] block">
+                                  Order: {linkedOrder.orderCode}
+                                </span>
+                              )}
+                              {linkedSwatch && (
+                                <span className="text-[10.5px] text-[#6D6A65] block">
+                                  Swatches: {linkedSwatch.reference}
+                                </span>
+                              )}
+                              {linkedVisit && (
+                                <span className="text-[10.5px] text-[#6D6A65] block">
+                                  Visit: {linkedVisit.bookingCode}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3">
+                              <span className="font-medium text-[#111111] block">
+                                {req.customerName}
                               </span>
-                            )}
-                          </td>
-                          <td className="p-3 text-[#111111] whitespace-nowrap">
-                            {req.category}
-                          </td>
-                          <td className="p-3 text-[#555555] max-w-[200px]">
-                            <span className="block truncate text-[#111111]">
-                              {req.fabricName || req.intendedApplication || '—'}
-                            </span>
-                            {req.fabricSku && (
-                              <span className="font-mono text-[10.5px] text-[#888888] block">
-                                {req.fabricSku}
+                              <span className="font-mono text-[11px] text-[#555555] block">
+                                +91 {req.phone}
                               </span>
-                            )}
-                          </td>
-                          <td className="p-3 font-mono text-[11px] text-[#555555] whitespace-nowrap">
-                            {formatShortDate(req.createdAt)}
-                          </td>
-                          <td className="p-3 whitespace-nowrap">
-                            <span
-                              className={`px-2 py-0.5 text-[11px] font-mono border ${
-                                req.priority === 'Urgent' || req.priority === 'High'
-                                  ? 'bg-[#000000] text-white border-[#000000]'
-                                  : 'bg-[#FAFAFA] text-[#555555] border-[#EAEAEA]'
-                              }`}
-                            >
-                              {req.priority}
-                            </span>
-                          </td>
-                          <td className="p-3 whitespace-nowrap">
-                            <span className="px-2 py-0.5 text-[11px] font-mono border border-[#EAEAEA] bg-[#FAFAFA] text-[#111111]">
-                              {req.status}
-                            </span>
-                          </td>
-                          <td className="p-3 text-[#555555] whitespace-nowrap">
-                            {req.assignedStaffName || 'Unassigned'}
-                          </td>
-                          <td className="p-3 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedRequest(req)}
-                              className="bg-[#000000] text-white px-3 py-1 text-[11px] font-medium cursor-pointer"
-                            >
-                              Open
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                              {req.email && (
+                                <span className="text-[11px] text-[#888888] block truncate max-w-[180px]">
+                                  {req.email}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3 text-[#111111] whitespace-nowrap">
+                              <span className="block">{req.category}</span>
+                              {linkedVisit && (
+                                <span className="font-mono text-[10.5px] text-[#555555] block">
+                                  {linkedVisit.preferredDate} · {linkedVisit.timeSlot}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3 text-[#555555] max-w-[200px]">
+                              {linkedVisit ? (
+                                <>
+                                  <span className="block truncate text-[#111111]">
+                                    {linkedVisit.rooms.map((rm) => rm.roomName).join(', ')}
+                                  </span>
+                                  <span className="font-mono text-[10.5px] text-[#888888] block">
+                                    {linkedVisit.selectedFabrics.length} fabric
+                                    {linkedVisit.selectedFabrics.length === 1 ? '' : 's'} to carry
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="block truncate text-[#111111]">
+                                    {req.fabricName || req.intendedApplication || '—'}
+                                  </span>
+                                  {req.fabricSku && (
+                                    <span className="font-mono text-[10.5px] text-[#888888] block">
+                                      {req.fabricSku}
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                            </td>
+                            <td className="p-3 font-mono text-[11px] text-[#555555] whitespace-nowrap">
+                              {formatShortDate(req.createdAt)}
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              <span
+                                className={`px-2 py-0.5 text-[11px] font-mono border ${
+                                  req.priority === 'Urgent' || req.priority === 'High'
+                                    ? 'bg-[#000000] text-white border-[#000000]'
+                                    : 'bg-[#FAFAFA] text-[#555555] border-[#EAEAEA]'
+                                }`}
+                              >
+                                {req.priority}
+                              </span>
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              <div className="flex flex-col items-start gap-1">
+                                {linkedOrder && (
+                                  <span
+                                    className={`px-2 py-0.5 text-[10.5px] font-mono border ${
+                                      linkedOrder.measurementNeeded && !linkedOrder.measurementsCompleted
+                                        ? 'border-[#D8B4BC] bg-[#F7ECEE] text-[#7A1F32]'
+                                        : 'border-[#EAEAEA] bg-[#FAFAFA] text-[#111111]'
+                                    }`}
+                                  >
+                                    Order: {linkedOrder.status}
+                                    {linkedOrder.measurementNeeded && !linkedOrder.measurementsCompleted
+                                      ? ' · Needs meas.'
+                                      : ''}
+                                  </span>
+                                )}
+                                {linkedSwatch && (
+                                  <span className="px-2 py-0.5 text-[10.5px] font-mono border border-[#EAEAEA] bg-[#FAFAFA] text-[#111111]">
+                                    Swatch: {linkedSwatch.status}
+                                    {linkedSwatch.swatchDeliveryMethod === 'bring-to-visit'
+                                      ? ' (visit)'
+                                      : ''}
+                                  </span>
+                                )}
+                                {linkedVisit && (
+                                  <span className="px-2 py-0.5 text-[10.5px] font-mono border border-[#EAEAEA] bg-[#FAFAFA] text-[#111111]">
+                                    Visit: {linkedVisit.status}
+                                  </span>
+                                )}
+                                {!linkedOrder && !linkedSwatch && !linkedVisit && (
+                                  <span className="px-2 py-0.5 text-[11px] font-mono border border-[#EAEAEA] bg-[#FAFAFA] text-[#111111]">
+                                    {req.status}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-3 text-[#555555] whitespace-nowrap">
+                              {(linkedVisit?.assignedStaffName || req.assignedStaffName) || 'Unassigned'}
+                            </td>
+                            <td className="p-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedRequestId(req.id)}
+                                className="bg-[#000000] text-white px-3 py-1 text-[11px] font-medium cursor-pointer"
+                              >
+                                Open
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1872,44 +1994,95 @@ export function StaffPage({
             </div>
           )}
 
-          {/* ─────────────────────── CONSULTANCY VISITS ─────────────────────── */}
+          {/* ─────────────────────── VISITS & PIN RULES ─────────────────────── */}
           {activeTab === 'consultancy' && (
-            <StaffConsultancyPanel
-              bookings={consultancyBookings}
-              currentStaff={currentStaff}
-              staffMembers={staffMembers}
-              onFlash={showFlash}
-            />
+            <div className="space-y-5">
+              <div className="inline-flex border border-[#EAEAEA] bg-white p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setVisitSubTab('visits')}
+                  className={`px-3.5 py-1.5 cursor-pointer ${
+                    visitSubTab === 'visits'
+                      ? 'bg-[#111111] text-white font-medium'
+                      : 'text-[#555555] hover:text-[#111111]'
+                  }`}
+                >
+                  Home Visits ({consultancyBookings.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisitSubTab('rules')}
+                  className={`px-3.5 py-1.5 cursor-pointer ${
+                    visitSubTab === 'rules'
+                      ? 'bg-[#111111] text-white font-medium'
+                      : 'text-[#555555] hover:text-[#111111]'
+                  }`}
+                >
+                  PIN Codes, Charge &amp; Slot Rules
+                </button>
+              </div>
+
+              {visitSubTab === 'visits' ? (
+                <StaffConsultancyPanel
+                  bookings={consultancyBookings}
+                  orders={orders}
+                  currentStaff={currentStaff}
+                  staffMembers={staffMembers}
+                  onFlash={showFlash}
+                />
+              ) : (
+                <StaffCoveragePanel
+                  config={consultancyConfig}
+                  bookedSlots={bookedSlots}
+                  currentStaff={currentStaff}
+                  onFlash={showFlash}
+                />
+              )}
+            </div>
           )}
 
-          {/* ─────────────────────── COVERAGE & SLOTS ─────────────────────── */}
-          {activeTab === 'coverage' && (
-            <StaffCoveragePanel
-              config={consultancyConfig}
-              bookedSlots={bookedSlots}
-              currentStaff={currentStaff}
-              onFlash={showFlash}
-            />
-          )}
-
-          {/* ─────────────────────── ROOM ORDERS ─────────────────────── */}
+          {/* ─────────────────────── ORDERS & SWATCHES ─────────────────────── */}
           {activeTab === 'orders' && (
-            <StaffOrdersPanel
-              orders={orders}
-              currentStaff={currentStaff}
-              staffMembers={staffMembers}
-              onFlash={showFlash}
-            />
-          )}
+            <div className="space-y-5">
+              <div className="inline-flex border border-[#EAEAEA] bg-white p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setOrderSubTab('orders')}
+                  className={`px-3.5 py-1.5 cursor-pointer ${
+                    orderSubTab === 'orders'
+                      ? 'bg-[#111111] text-white font-medium'
+                      : 'text-[#555555] hover:text-[#111111]'
+                  }`}
+                >
+                  Fabric Orders ({orders.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrderSubTab('swatches')}
+                  className={`px-3.5 py-1.5 cursor-pointer ${
+                    orderSubTab === 'swatches'
+                      ? 'bg-[#111111] text-white font-medium'
+                      : 'text-[#555555] hover:text-[#111111]'
+                  }`}
+                >
+                  Swatch Dispatch Queue ({swatchRequests.length})
+                </button>
+              </div>
 
-          {/* ─────────────────────── SWATCHES TAB ─────────────────────── */}
-          {activeTab === 'swatches' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-serif text-2xl text-[#111111]">
-                  Swatch Dispatch Queue ({visibleSwatches.length})
-                </h2>
-                <div className="flex flex-wrap gap-2">
+              {orderSubTab === 'orders' ? (
+                <StaffOrdersPanel
+                  orders={orders}
+                  currentStaff={currentStaff}
+                  staffMembers={staffMembers}
+                  onFlash={showFlash}
+                />
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="font-serif text-2xl text-[#111111]">
+                      Swatch Dispatch Queue ({visibleSwatches.length})
+                    </h2>
+                    <div className="flex flex-wrap gap-2">
                   <input
                     type="text"
                     value={swatchSearch}
@@ -2245,149 +2418,9 @@ export function StaffPage({
                     </article>
                   );
                 })}
-              </div>
-            </div>
-          )}
-
-          {/* ─────────────────────── LEGACY BOOKINGS ─────────────────────── */}
-          {activeTab === 'bookings' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-serif text-2xl text-[#111111]">
-                  Legacy Measurement Bookings ({visibleBookings.length})
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    type="text"
-                    value={bookingSearch}
-                    onChange={(e) => setBookingSearch(e.target.value)}
-                    placeholder="Search reference or client..."
-                    className="bg-white border border-[#EAEAEA] px-3 py-1.5 text-xs text-[#111111]"
-                  />
-                  <select
-                    value={bookingFilter}
-                    onChange={(e) =>
-                      setBookingFilter(e.target.value as BookingStatus | 'All')
-                    }
-                    className="bg-white border border-[#EAEAEA] px-2.5 py-1.5 text-xs text-[#111111]"
-                  >
-                    <option value="All">All Statuses</option>
-                    {BOOKING_PIPELINE.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setShowNewBookingForm((v) => !v)}
-                    className="bg-[#000000] text-white px-3 py-1.5 text-xs font-medium cursor-pointer"
-                  >
-                    + Log Legacy Visit
-                  </button>
                 </div>
-              </div>
-
-              {showNewBookingForm && (
-                <form
-                  onSubmit={handleManualBookingSubmit}
-                  className="bg-[#FAFAFA] border border-[#EAEAEA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs"
-                >
-                  <input
-                    type="text"
-                    value={mbName}
-                    onChange={(e) => setMbName(e.target.value)}
-                    placeholder="Customer Name *"
-                    className="bg-white border border-[#EAEAEA] px-3 py-2 text-[#111111]"
-                  />
-                  <input
-                    type="tel"
-                    value={mbPhone}
-                    onChange={(e) => setMbPhone(e.target.value)}
-                    placeholder="10-digit Mobile *"
-                    className="bg-white border border-[#EAEAEA] px-3 py-2 text-[#111111]"
-                  />
-                  <input
-                    type="date"
-                    value={mbDate}
-                    onChange={(e) => setMbDate(e.target.value)}
-                    className="bg-white border border-[#EAEAEA] px-3 py-2 font-mono text-[#111111]"
-                  />
-                  <input
-                    type="text"
-                    value={mbAddress}
-                    onChange={(e) => setMbAddress(e.target.value)}
-                    placeholder="Full Address *"
-                    className="sm:col-span-2 bg-white border border-[#EAEAEA] px-3 py-2 text-[#111111]"
-                  />
-                  <input
-                    type="text"
-                    value={mbRoom}
-                    onChange={(e) => setMbRoom(e.target.value)}
-                    placeholder="Room Name"
-                    className="bg-white border border-[#EAEAEA] px-3 py-2 text-[#111111]"
-                  />
-                  {mbError && (
-                    <p className="sm:col-span-3 text-[#8A2C2C]">{mbError}</p>
-                  )}
-                  <button
-                    type="submit"
-                    className="bg-[#000000] text-white px-4 py-2 font-medium cursor-pointer"
-                  >
-                    Save Booking
-                  </button>
-                </form>
+                </div>
               )}
-
-              <div className="space-y-3">
-                {visibleBookings.map((bk) => (
-                  <div
-                    key={bk.id}
-                    className="bg-white border border-[#EAEAEA] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                  >
-                    <div>
-                      <p className="font-mono text-[11px] text-[#888888]">
-                        {bk.reference} · {bk.preferredDate} ({bk.timeSlot})
-                      </p>
-                      <p className="text-sm font-medium text-[#111111]">
-                        {bk.customerName} · +91 {bk.phone}
-                      </p>
-                      <p className="text-[#555555]">
-                        {bk.rooms.map((r) => r.name).join(', ')} — {bk.address}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={bk.status}
-                        onChange={async (e) => {
-                          await onUpdateBooking(bk, {
-                            status: e.target.value as BookingStatus,
-                          });
-                          showFlash(`${bk.reference} updated.`);
-                        }}
-                        className="bg-[#FAFAFA] border border-[#EAEAEA] px-2.5 py-1.5 text-[#111111]"
-                      >
-                        {BOOKING_PIPELINE.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                      {currentStaff.role === 'ADMIN' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void onDeleteBooking(bk);
-                          }}
-                          className="p-1.5 text-[#8A2C2C] cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
           )}
 
@@ -2861,191 +2894,6 @@ export function StaffPage({
             </div>
           )}
 
-          {/* ─────────────────────── FINDER TAXONOMY TAB ─────────────────────── */}
-          {activeTab === 'taxonomy' && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EAEAEA]">
-                <div>
-                  <h2 className="font-serif text-2xl text-[#111111]">
-                    Fabric Finder Taxonomy &amp; Rules
-                  </h2>
-                  <p className="text-xs text-[#555555]">
-                    Configure visible fabric categories, finish rules &amp;
-                    patterns shown in the Fabric Finder.
-                  </p>
-                </div>
-                {canEditCatalogue && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await onResetTaxonomy();
-                      showFlash('Finder taxonomy reset to curated defaults.');
-                    }}
-                    className="border border-[#EAEAEA] bg-white px-3.5 py-1.5 text-xs text-[#111111] cursor-pointer"
-                  >
-                    Reset Defaults
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                {taxonomy.fabricTypes.map((ft) => (
-                  <div
-                    key={ft.id}
-                    className="bg-white border border-[#EAEAEA] p-3.5 space-y-2"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-serif text-base text-[#111111]">
-                        {ft.label}
-                      </span>
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          disabled={!canEditCatalogue}
-                          checked={ft.enabled}
-                          onChange={(e) => {
-                            const nextTypes = taxonomy.fabricTypes.map((item) =>
-                              item.id === ft.id
-                                ? { ...item, enabled: e.target.checked }
-                                : item
-                            );
-                            void onSaveTaxonomy({
-                              ...taxonomy,
-                              fabricTypes: nextTypes,
-                            });
-                          }}
-                        />
-                        <span>{ft.enabled ? 'Visible' : 'Hidden'}</span>
-                      </label>
-                    </div>
-                    <p className="text-[#555555]">{ft.explanation}</p>
-                  </div>
-                ))}
-              </div>
-
-              {canEditCatalogue && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!newTypeLabel.trim()) return;
-                      const id = newTypeLabel
-                        .trim()
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]+/g, '-');
-                      await onSaveTaxonomy({
-                        ...taxonomy,
-                        fabricTypes: [
-                          ...taxonomy.fabricTypes,
-                          {
-                            id,
-                            label: newTypeLabel.trim(),
-                            explanation:
-                              newTypeExp.trim() ||
-                              `A curated ${newTypeLabel.trim()} textile.`,
-                            photoUrl: MEDIA_ASSETS.spaceLiving,
-                            enabled: true,
-                          },
-                        ],
-                      });
-                      setNewTypeLabel('');
-                      setNewTypeExp('');
-                      showFlash('Added Finder fabric type.');
-                    }}
-                    className="bg-[#FAFAFA] border border-[#EAEAEA] p-4 space-y-2"
-                  >
-                    <p className="font-medium text-[#111111]">
-                      Add Fabric Category
-                    </p>
-                    <input
-                      type="text"
-                      value={newTypeLabel}
-                      onChange={(e) => setNewTypeLabel(e.target.value)}
-                      placeholder="Category name"
-                      className="w-full bg-white border border-[#EAEAEA] px-2.5 py-1.5"
-                    />
-                    <input
-                      type="text"
-                      value={newTypeExp}
-                      onChange={(e) => setNewTypeExp(e.target.value)}
-                      placeholder="What is this? explanation"
-                      className="w-full bg-white border border-[#EAEAEA] px-2.5 py-1.5"
-                    />
-                    <button
-                      type="submit"
-                      className="bg-[#000000] text-white px-3.5 py-1.5 font-medium cursor-pointer"
-                    >
-                      + Add Category
-                    </button>
-                  </form>
-
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!newPatLabel.trim()) return;
-                      const id = newPatLabel
-                        .trim()
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]+/g, '-');
-                      await onSaveTaxonomy({
-                        ...taxonomy,
-                        patterns: [
-                          ...taxonomy.patterns,
-                          {
-                            id,
-                            label: newPatLabel.trim(),
-                            techniques: newPatTechs,
-                          },
-                        ],
-                      });
-                      setNewPatLabel('');
-                      showFlash('Added Finder pattern.');
-                    }}
-                    className="bg-[#FAFAFA] border border-[#EAEAEA] p-4 space-y-2"
-                  >
-                    <p className="font-medium text-[#111111]">Add Pattern</p>
-                    <input
-                      type="text"
-                      value={newPatLabel}
-                      onChange={(e) => setNewPatLabel(e.target.value)}
-                      placeholder="Pattern name"
-                      className="w-full bg-white border border-[#EAEAEA] px-2.5 py-1.5"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      {taxonomy.techniques
-                        .filter((t) => t.asksPattern)
-                        .map((t) => (
-                          <label
-                            key={t.id}
-                            className="inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={newPatTechs.includes(t.id)}
-                              onChange={(e) =>
-                                setNewPatTechs((p) =>
-                                  e.target.checked
-                                    ? [...p, t.id]
-                                    : p.filter((x) => x !== t.id)
-                                )
-                              }
-                            />
-                            <span>{t.label}</span>
-                          </label>
-                        ))}
-                    </div>
-                    <button
-                      type="submit"
-                      className="bg-[#000000] text-white px-3.5 py-1.5 font-medium cursor-pointer"
-                    >
-                      + Add Pattern
-                    </button>
-                  </form>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* ─────────────────────── CUSTOMERS DIRECTORY TAB ─────────────────────── */}
           {activeTab === 'customers' && (
             <div className="space-y-4">
@@ -3189,10 +3037,25 @@ export function StaffPage({
       {/* Request Detail Drawer */}
       <StaffInboxDrawer
         request={selectedRequest}
+        linkedConsultancy={
+          selectedRequest?.linkedBookingId
+            ? (consultancyById.get(selectedRequest.linkedBookingId) ?? null)
+            : null
+        }
+        linkedOrder={
+          selectedRequest?.linkedOrderId
+            ? (orderById.get(selectedRequest.linkedOrderId) ?? null)
+            : null
+        }
+        linkedSwatch={
+          selectedRequest?.linkedSwatchId
+            ? (swatchById.get(selectedRequest.linkedSwatchId) ?? null)
+            : null
+        }
         fabrics={fabrics}
         currentStaff={currentStaff}
         staffMembers={staffMembers}
-        onClose={() => setSelectedRequest(null)}
+        onClose={() => setSelectedRequestId(null)}
         onDeleteRequest={onDeleteRequest}
         onFlash={showFlash}
       />
@@ -3202,6 +3065,7 @@ export function StaffPage({
         <StaffCatalogueModal
           fabric={fullEditFabric}
           taxonomy={taxonomy}
+          currentStaff={currentStaff}
           onClose={() => setFullEditFabric(null)}
           onSave={async (fabricId, patch) => {
             await onUpdateFabricMeta(fabricId, patch);

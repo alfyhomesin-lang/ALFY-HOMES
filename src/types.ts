@@ -212,6 +212,27 @@ export interface Fabric {
   photoUrl?: string;
   lifestylePhotoUrl?: string;
   finderTags?: string[];
+  petFriendly?: boolean;
+  stainResistant?: boolean;
+  ikatTechnique?: 'yarn-dyed' | 'printed' | 'unknown';
+  decoration?: string;
+  patternRepeat?: string;
+  descriptionDraft?: string;
+  descriptionApproved?: boolean;
+  isSample?: boolean;
+}
+
+export const MAX_FABRIC_PHOTOS = 8;
+
+export interface FabricPhoto {
+  id: string;
+  url: string;
+  sortOrder: number;
+  isMain: boolean;
+  variantId?: string;
+  isIllustrative?: boolean;
+  caption?: string;
+  createdAt?: string;
 }
 
 // Editable Admin Taxonomy Configuration
@@ -252,6 +273,24 @@ export interface TaxonomyConfig {
   colours: TaxonomyColour[];
 }
 
+export interface HeroEditorialImages {
+  curtains?: string;
+  sheers?: string;
+  upholstery?: string;
+  'light-upholstery'?: string;
+}
+
+export interface CoverObjectItem {
+  id: string;
+  label: string;
+  craft: string;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  fallbackSrc?: string;
+  storagePath?: string;
+}
+
 export interface HeroConfig {
   eyebrow: string;
   headline: string;
@@ -262,10 +301,17 @@ export interface HeroConfig {
   featuredFabricId: string;
   featuredCaption: string;
   heroImageUrl: string;
+  heroSlideImages?: string[];
+  editorialImages?: HeroEditorialImages;
+  coverObjects?: CoverObjectItem[];
+  wideCurtainMultiplier?: number;
   updatedAt?: string;
 }
 
 export type CartItemMode = 'curtains' | 'sheers' | 'upholstery' | 'swatch';
+export type SavedItemCategory = 'curtains' | 'sheers' | 'upholstery' | 'light-upholstery';
+export type SavedItemIntent = 'order' | 'swatch';
+export type SwatchDeliveryMethod = 'bring-to-visit' | 'deliver';
 
 export interface CartItem {
   id: string;
@@ -282,6 +328,9 @@ export interface CartItem {
   photoUrl?: string;
   pricePerMetre: number;
   mode: CartItemMode;
+  category?: SavedItemCategory;
+  intent?: SavedItemIntent; // defaults to 'order' (or 'swatch' for legacy mode === 'swatch')
+  measurementNeeded?: boolean; // for order items waiting on measurements
   metres: number; // 0 for swatch only
   note?: string;
   addedAt: string;
@@ -385,6 +434,8 @@ export interface CustomerRequest {
   linkedSwatchId?: string;
   linkedBookingId?: string;
   linkedOrderId?: string;
+  measurementNeeded?: boolean;
+  swatchDeliveryMethod?: SwatchDeliveryMethod;
   status: CustomerRequestStatus;
   priority: RequestPriority;
   assignedStaffUid: string;
@@ -437,6 +488,8 @@ export interface SwatchRequest {
   id: string;
   reference: string;
   linkedRequestId?: string;
+  linkedBookingId?: string;
+  swatchDeliveryMethod?: SwatchDeliveryMethod;
   customerName: string;
   phone: string;
   email?: string;
@@ -606,6 +659,8 @@ export interface OrderRoomGroup {
     fabricSku?: string;
     variantName: string;
     mode: CartItemMode;
+    category?: SavedItemCategory;
+    measurementNeeded?: boolean;
     metres: number;
     pricePerMetre: number;
     note?: string;
@@ -619,6 +674,8 @@ export interface OrderLineItem {
   variantId: string;
   variantName: string;
   mode: CartItemMode;
+  category?: SavedItemCategory;
+  measurementNeeded?: boolean;
   metres: number;
   pricePerMetre: number;
   room: string;
@@ -629,6 +686,7 @@ export interface FabricOrder {
   id: string;
   orderCode: string; // e.g., ORD-3912
   linkedRequestId: string;
+  linkedBookingId?: string;
   customerUid: string;
   customerName: string;
   phone: string;
@@ -639,6 +697,8 @@ export interface FabricOrder {
   roomsSummary: OrderRoomGroup[];
   items: OrderLineItem[];
   subtotal: number;
+  measurementNeeded?: boolean;
+  measurementsCompleted?: boolean;
   notes?: string;
   status: OrderStatus;
   assignedStaffUid: string;
@@ -678,6 +738,9 @@ export interface FabricOverride {
   lifestylePhotoUrl?: string;
   sheerPrivacyVerified?: boolean;
   finderTags?: string[];
+  patternRepeat?: string;
+  descriptionDraft?: string;
+  descriptionApproved?: boolean;
 }
 
 export interface CustomerAccount {
@@ -765,6 +828,10 @@ export const MEDIA_ASSETS = {
   render3dFabricRolls: '/src/assets/images/render_3d_fabric_rolls_1797751393994.jpg',
   render3dCushionsSwatches: '/src/assets/images/render_3d_cushions_swatches_1797751395680.jpg',
   cutoutLuxurySofa: '/src/assets/images/cutout_luxury_sofa_transparent.webp',
+  cutoutSofaEmeraldVelvet: '/src/assets/images/cutout_sofa_emerald_velvet.webp',
+  cutoutSofaIvoryLinen: '/src/assets/images/cutout_sofa_ivory_linen.webp',
+  cutoutSofaCognacSuede: '/src/assets/images/cutout_sofa_cognac_suede.webp',
+  cutoutSofaIndigoChenille: '/src/assets/images/cutout_sofa_indigo_chenille.webp',
   cutoutCurtainPair: '/src/assets/images/cutout_curtain_pair_transparent.webp',
   cutoutVelvetDrape: '/src/assets/images/cutout_velvet_drape_transparent.webp',
   cutoutAccentChair: '/src/assets/images/cutout_accent_chair_transparent.webp',

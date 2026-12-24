@@ -8,6 +8,10 @@ import {
   updateStaffInvite,
   updateStaffMemberPermissions,
 } from '../../lib/firestoreService';
+import {
+  canTransitionOrderStatus,
+  isOrderWaitingForMeasurement,
+} from '../../lib/selectionRules';
 import type {
   FabricOrder,
   OrderStatus,
@@ -109,24 +113,56 @@ export function StaffOrdersPanel({
                   <span className="font-mono text-sm font-medium text-[#111111] mr-2">
                     {formatINR(ord.subtotal)}
                   </span>
+                  {isOrderWaitingForMeasurement(ord) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await updateFabricOrder(
+                          ord,
+                          { measurementsCompleted: true },
+                          currentStaff
+                        );
+                        onFlash(`Marked measurements completed for ${ord.orderCode}.`);
+                      }}
+                      className="px-2.5 py-1.5 text-[11px] font-medium bg-[#7A1F32] text-[#F7F2EA] cursor-pointer"
+                    >
+                      Mark measured (release hold)
+                    </button>
+                  )}
+                  {ord.measurementNeeded && ord.measurementsCompleted && (
+                    <span className="px-2 py-1 text-[10.5px] font-mono bg-[#DDE2D5] text-[#2B2B2B] border border-[#C6CEBC]">
+                      Measured
+                    </span>
+                  )}
                   <select
                     value={ord.status}
                     onChange={async (e) => {
                       const nextStatus = e.target.value as OrderStatus;
-                      await updateFabricOrder(
-                        ord,
-                        { status: nextStatus },
-                        currentStaff
-                      );
-                      onFlash(`${ord.orderCode} updated to ${nextStatus}.`);
+                      try {
+                        await updateFabricOrder(
+                          ord,
+                          { status: nextStatus },
+                          currentStaff
+                        );
+                        onFlash(`${ord.orderCode} updated to ${nextStatus}.`);
+                      } catch (err) {
+                        onFlash(
+                          err instanceof Error
+                            ? err.message
+                            : 'Order is waiting for measurements.'
+                        );
+                      }
                     }}
                     className="bg-[#FAFAFA] border border-[#EAEAEA] px-3 py-1.5 text-xs text-[#111111]"
                   >
-                    {ORDER_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
+                    {ORDER_STATUSES.map((st) => {
+                      const blocked = !canTransitionOrderStatus(ord, st);
+                      return (
+                        <option key={st} value={st} disabled={blocked}>
+                          {st}{blocked ? ' (needs measurement)' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
 
                   {currentStaff.role === 'ADMIN' && (

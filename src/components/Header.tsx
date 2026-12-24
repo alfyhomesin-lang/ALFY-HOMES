@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
-  Bookmark,
+  Calendar,
   ChevronDown,
   Compass,
+  LayoutGrid,
   Menu,
   Search,
-  SwatchBook,
   User,
   X,
 } from 'lucide-react';
@@ -25,17 +25,17 @@ interface HeaderProps {
   onBrowseWithFilters: (partial: Partial<CollectionFilters>) => void;
   onOpenGeneralEnquiry?: () => void;
   cartCount: number;
-  wishlistCount?: number;
+  visitCount?: number;
+  myRoomsCount?: number;
   session: CustomerSession | null;
+  searchValue?: string;
 }
 
 const DESKTOP_NAV: { route: PageRoute; label: string }[] = [
-  { route: 'collection', label: 'Shop Fabrics' },
-  { route: 'collections', label: 'Collections' },
-  { route: 'finder', label: 'Fabric Finder' },
-  { route: 'for-your-home', label: 'For Your Home' },
-  { route: 'booking', label: 'Consultancy' },
-  { route: 'about', label: 'About' },
+  { route: 'finder', label: 'Find Fabric' },
+  { route: 'collection', label: 'Browse' },
+  { route: 'wishlist', label: 'My Rooms' },
+  { route: 'cart', label: 'Cart' },
 ];
 
 const MEGA_USAGE: { label: string; filter: Partial<CollectionFilters> }[] = [
@@ -73,14 +73,14 @@ const MEGA_COLOURS: {
   swatch: string;
   filter: Partial<CollectionFilters>;
 }[] = [
-  { label: 'Ivory', swatch: '#EFECE6', filter: { colourFamily: 'ivory' } },
+  { label: 'Ivory', swatch: '#F7F2EA', filter: { colourFamily: 'ivory' } },
   { label: 'Sand', swatch: '#CBBFA8', filter: { colourFamily: 'neutral' } },
   { label: 'Stone Grey', swatch: '#92908A', filter: { colourFamily: 'grey' } },
   { label: 'Cobalt', swatch: '#2D4159', filter: { colourFamily: 'blue' } },
   { label: 'Olive', swatch: '#59634D', filter: { colourFamily: 'green' } },
   { label: 'Terracotta', swatch: '#9E5B44', filter: { colourFamily: 'earth' } },
   { label: 'Rosewood', swatch: '#9C7373', filter: { colourFamily: 'rose' } },
-  { label: 'Ochre', swatch: '#B49352', filter: { colourFamily: 'gold' } },
+  { label: 'Ochre', swatch: '#B08D57', filter: { colourFamily: 'gold' } },
 ];
 
 export function Header({
@@ -89,15 +89,29 @@ export function Header({
   onBrowseWithFilters,
   onOpenGeneralEnquiry,
   cartCount,
-  wishlistCount = 0,
+  visitCount = 0,
+  myRoomsCount = 0,
   session,
+  searchValue = '',
 }: HeaderProps) {
   const [megaOpen, setMegaOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(searchValue);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setSearchQuery(searchValue);
+  }, [searchValue]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 24);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const openMega = () => {
     if (closeTimerRef.current) {
@@ -113,16 +127,9 @@ export function Header({
   };
 
   useEffect(() => {
-    if (searchOpen) {
-      window.setTimeout(() => searchInputRef.current?.focus(), 40);
-    }
-  }, [searchOpen]);
-
-  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMegaOpen(false);
-        setSearchOpen(false);
         setMobileMenuOpen(false);
       }
     };
@@ -133,7 +140,6 @@ export function Header({
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = searchQuery.trim();
-    setSearchOpen(false);
     setMegaOpen(false);
     setMobileMenuOpen(false);
     onBrowseWithFilters(cleaned ? { search: cleaned } : {});
@@ -151,40 +157,53 @@ export function Header({
     onBrowseWithFilters(partial);
   };
 
+  const accountLabel = session
+    ? session.name.trim().split(/\s+/)[0] || 'Account'
+    : 'Sign in';
+
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-[#D6D6D3] bg-[#FFFFFF]/95 backdrop-blur-md">
-        {/* Single clean horizontal top bar */}
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 h-[72px] sm:h-20 flex items-center justify-between gap-4">
-          {/* Left: Prominent Undistorted Brand Lockup */}
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleNavClick('home')}
-              className="flex items-center text-left cursor-pointer group py-1"
-              aria-label="ALFY HOMES Home"
-            >
-              <BrandLogo
-                tone="dark"
-                variant="horizontal"
-                alt="ALFY HOMES"
-                className="h-11 sm:h-14 w-auto shrink-0 transition-transform duration-200 group-hover:scale-[1.02]"
-              />
-            </button>
-          </div>
+      <header
+        className={`sticky top-0 z-40 border-b border-transparent backdrop-blur-md transition-colors duration-300 ${
+          isScrolled
+            ? 'bg-[#2B2B2B]/98 text-[#F7F2EA] shadow-[0_8px_28px_rgba(0,0,0,0.22)]'
+            : 'bg-[#F7F2EA]/95 text-[#2B2B2B]'
+        }`}
+      >
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-[60px] sm:h-20 flex items-center justify-between gap-3 xl:gap-5">
+          {/* Brand Logo */}
+          <button
+            type="button"
+            onClick={() => handleNavClick('home')}
+            className="flex items-center text-left cursor-pointer group py-1 shrink-0 border-0 outline-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[#B08D57]/60"
+            aria-label="ALFY HOMES Home"
+          >
+            <BrandLogo
+              tone={isScrolled ? 'light' : 'dark'}
+              variant="horizontal"
+              alt="ALFY HOMES"
+              className="h-10 sm:h-12 w-auto shrink-0 transition-transform duration-200 group-hover:scale-[1.02]"
+            />
+          </button>
 
-          {/* Center: Minimal Editorial Desktop Navigation */}
+          {/* Desktop Navigation: Find Fabric, Browse, My Rooms, Cart */}
           <nav
             aria-label="Main navigation"
-            className="hidden lg:flex items-center gap-6 xl:gap-8"
+            className="hidden lg:flex items-center gap-4 xl:gap-6 shrink-0"
           >
             {DESKTOP_NAV.map((item) => {
-              const isShop = item.route === 'collection';
+              const isBrowse = item.route === 'collection';
               const active =
                 currentRoute === item.route ||
-                (isShop && currentRoute === 'fabric');
+                (isBrowse && currentRoute === 'fabric');
+              const countBadge =
+                item.route === 'cart' && cartCount > 0
+                  ? cartCount
+                  : item.route === 'wishlist' && myRoomsCount > 0
+                    ? myRoomsCount
+                    : null;
 
-              if (isShop) {
+              if (isBrowse) {
                 return (
                   <div
                     key={item.route}
@@ -196,10 +215,14 @@ export function Header({
                       type="button"
                       aria-expanded={megaOpen}
                       onClick={() => handleNavClick('collection')}
-                      className={`inline-flex items-center gap-1 py-2 text-[12px] tracking-[0.06em] uppercase transition-colors cursor-pointer whitespace-nowrap border-b ${
+                      className={`inline-flex items-center gap-1 py-2 text-[11.5px] xl:text-[12px] tracking-[0.06em] uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b focus:outline-none ${
                         active || megaOpen
-                          ? 'border-[#111111] text-[#111111] font-semibold'
-                          : 'border-transparent text-[#525252] hover:text-[#111111]'
+                          ? isScrolled
+                            ? 'border-[#B08D57] text-[#F7F2EA] font-semibold'
+                            : 'border-[#B08D57] text-[#2B2B2B] font-semibold'
+                          : isScrolled
+                            ? 'border-transparent text-[#F7F2EA]/80 hover:text-[#F7F2EA]'
+                            : 'border-transparent text-[#5C5852] hover:text-[#2B2B2B]'
                       }`}
                     >
                       <span>{item.label}</span>
@@ -214,43 +237,106 @@ export function Header({
                   key={item.route}
                   type="button"
                   onClick={() => handleNavClick(item.route)}
-                  className={`py-2 text-[12px] tracking-[0.06em] uppercase transition-colors cursor-pointer whitespace-nowrap border-b ${
+                  className={`inline-flex items-center gap-1.5 py-2 text-[11.5px] xl:text-[12px] tracking-[0.06em] uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b focus:outline-none ${
                     active
-                      ? 'border-[#111111] text-[#111111] font-semibold'
-                      : 'border-transparent text-[#525252] hover:text-[#111111]'
+                      ? isScrolled
+                        ? 'border-[#B08D57] text-[#F7F2EA] font-semibold'
+                        : 'border-[#B08D57] text-[#2B2B2B] font-semibold'
+                      : isScrolled
+                        ? 'border-transparent text-[#F7F2EA]/80 hover:text-[#F7F2EA]'
+                        : 'border-transparent text-[#5C5852] hover:text-[#2B2B2B]'
                   }`}
                 >
-                  {item.label}
+                  <span>{item.label}</span>
+                  {countBadge !== null && (
+                    <span
+                      className={`font-mono text-[10px] px-1.5 py-0.5 leading-none transition-colors ${
+                        isScrolled
+                          ? 'bg-[#F7F2EA] text-[#2B2B2B]'
+                          : 'bg-[#2B2B2B] text-[#F7F2EA]'
+                      }`}
+                    >
+                      {countBadge}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          {/* Right: Search, Wishlist, Account, Shopping Bag + Utility Controls */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSearchOpen((v) => !v)}
-              aria-label="Search fabrics"
-              className="p-2 text-[#111111] hover:text-[#A7957E] transition-colors cursor-pointer"
+          {/* Desktop Always-Visible Search + Book consultancy (Wine) + Small Account Link */}
+          <div className="hidden lg:flex items-center gap-2.5 xl:gap-3.5 flex-1 justify-end min-w-0">
+            <form
+              onSubmit={submitSearch}
+              role="search"
+              className={`flex items-center flex-1 max-w-[210px] xl:max-w-[280px] border transition-colors min-w-0 ${
+                isScrolled
+                  ? 'border-[#F7F2EA]/25 bg-[#F7F2EA]/10 focus-within:border-[#B08D57]'
+                  : 'border-[#D9D1C4] bg-[#FBF8F3] focus-within:border-[#2B2B2B]'
+              }`}
             >
-              {searchOpen ? <X className="w-[18px] h-[18px]" strokeWidth={1.6} /> : <Search className="w-[18px] h-[18px]" strokeWidth={1.6} />}
-            </button>
+              <Search
+                className={`w-3.5 h-3.5 ml-2.5 shrink-0 transition-colors ${
+                  isScrolled ? 'text-[#F7F2EA]/65' : 'text-[#5C5852]'
+                }`}
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search fabrics"
+                placeholder="Search fabric, weave, colour..."
+                className={`flex-1 min-w-0 bg-transparent px-2 py-2 text-xs outline-none transition-colors ${
+                  isScrolled
+                    ? 'text-[#F7F2EA] placeholder:text-[#F7F2EA]/55'
+                    : 'text-[#2B2B2B] placeholder:text-[#5C5852]/80'
+                }`}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    if (currentRoute === 'collection') {
+                      onBrowseWithFilters({});
+                    }
+                  }}
+                  aria-label="Clear search"
+                  className={`px-1 cursor-pointer transition-colors ${
+                    isScrolled
+                      ? 'text-[#F7F2EA]/70 hover:text-[#F7F2EA]'
+                      : 'text-[#5C5852] hover:text-[#2B2B2B]'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="submit"
+                className={`px-2.5 py-2 text-[10px] font-mono tracking-[0.1em] uppercase cursor-pointer shrink-0 transition-colors ${
+                  isScrolled
+                    ? 'bg-[#B08D57] hover:bg-[#9C7B48] text-[#2B2B2B] font-semibold'
+                    : 'bg-[#2B2B2B] hover:bg-[#1E1E1E] text-[#F7F2EA]'
+                }`}
+              >
+                Go
+              </button>
+            </form>
 
             <button
               type="button"
-              onClick={() => handleNavClick('wishlist')}
-              aria-label="Wishlist"
-              className="relative p-2 text-[#111111] hover:text-[#A7957E] transition-colors cursor-pointer hidden sm:inline-flex"
+              onClick={() => handleNavClick('booking')}
+              className={`inline-flex items-center gap-1.5 border px-3 xl:px-4 py-2 text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                currentRoute === 'booking'
+                  ? 'bg-[#611827] text-[#F7F2EA] border-[#611827]'
+                  : 'bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] border-[#7A1F32]'
+              }`}
             >
-              <Bookmark
-                className="w-[18px] h-[18px]"
-                strokeWidth={1.6}
-                fill={currentRoute === 'wishlist' ? 'currentColor' : 'none'}
-              />
-              {wishlistCount > 0 && (
-                <span className="absolute top-1 right-0.5 min-w-[14px] h-[14px] px-0.5 bg-[#111111] text-white text-[9px] font-mono leading-[14px] text-center">
-                  {wishlistCount}
+              <Calendar className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+              <span>Book consultancy</span>
+              {visitCount > 0 && (
+                <span className="font-mono text-[10px] px-1 py-0.25 bg-[#F7F2EA]/20 text-[#F7F2EA] leading-none">
+                  {visitCount}
                 </span>
               )}
             </button>
@@ -258,21 +344,49 @@ export function Header({
             <button
               type="button"
               onClick={() => handleNavClick('account')}
-              aria-label={session ? 'Customer Account' : 'Sign in'}
-              className="relative p-2 text-[#111111] hover:text-[#A7957E] transition-colors cursor-pointer hidden sm:inline-flex"
+              aria-label={session ? 'Account' : 'Sign in'}
+              className={`inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-[0.06em] py-1.5 px-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap focus:outline-none ${
+                currentRoute === 'account'
+                  ? isScrolled
+                    ? 'text-[#F7F2EA] font-semibold underline decoration-[#B08D57] underline-offset-4'
+                    : 'text-[#2B2B2B] font-semibold underline decoration-[#B08D57] underline-offset-4'
+                  : isScrolled
+                    ? 'text-[#F7F2EA]/80 hover:text-[#F7F2EA]'
+                    : 'text-[#5C5852] hover:text-[#2B2B2B]'
+              }`}
             >
-              <User className="w-[18px] h-[18px]" strokeWidth={1.6} />
+              <User className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <span>{accountLabel}</span>
+            </button>
+          </div>
+
+          {/* Mobile Right Quick Icons: Small Account, Cart, Menu */}
+          <div className="flex lg:hidden items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleNavClick('account')}
+              aria-label={session ? 'Account' : 'Sign in'}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 text-[10px] font-mono uppercase cursor-pointer transition-colors ${
+                isScrolled
+                  ? 'text-[#F7F2EA]/85 hover:text-[#F7F2EA]'
+                  : 'text-[#5C5852] hover:text-[#2B2B2B]'
+              }`}
+            >
+              <User className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <span className="hidden xs:inline">{accountLabel}</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleNavClick('cart')}
-              aria-label="Shopping Bag"
-              className="relative p-2 text-[#111111] hover:text-[#A7957E] transition-colors cursor-pointer"
+              aria-label="Cart"
+              className={`relative p-2 cursor-pointer transition-colors ${
+                isScrolled ? 'text-[#F7F2EA]' : 'text-[#2B2B2B]'
+              }`}
             >
               <BoutiqueBagIcon className="w-[18px] h-[18px]" />
               {cartCount > 0 && (
-                <span className="absolute top-1 right-0.5 min-w-[15px] h-[15px] px-0.5 bg-[#111111] text-white text-[9px] font-mono leading-[15px] text-center">
+                <span className="absolute top-1 right-0.5 min-w-[15px] h-[15px] px-0.5 bg-[#7A1F32] text-[#F7F2EA] text-[9px] font-mono leading-[15px] text-center">
                   {cartCount}
                 </span>
               )}
@@ -282,50 +396,83 @@ export function Header({
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-2 text-[#111111] cursor-pointer"
+              className={`p-2 cursor-pointer transition-colors ${
+                isScrolled ? 'text-[#F7F2EA]' : 'text-[#2B2B2B]'
+              }`}
             >
               <Menu className="w-5 h-5" strokeWidth={1.7} />
             </button>
           </div>
         </div>
 
-        {/* Architectural Search Drawer Bar */}
-        {searchOpen && (
-          <div className="border-t border-[#D6D6D3] bg-[#F6F5F2] animate-mega-enter">
-            <form
-              onSubmit={submitSearch}
-              className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-3.5 flex items-center gap-3"
-            >
-              <Search className="w-4 h-4 text-[#66635E] shrink-0" />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by fabric name, SKU, weave (bouclé, Belgian linen, blackout, ikat)..."
-                className="flex-1 bg-transparent text-sm text-[#111111] outline-none placeholder:text-[#66635E]"
-              />
+        {/* Mobile Always-Visible Search Strip */}
+        <div
+          className={`lg:hidden px-4 py-1.5 transition-colors duration-300 ${
+            isScrolled ? 'bg-[#2B2B2B]' : 'bg-[#F7F2EA]'
+          }`}
+        >
+          <form
+            onSubmit={submitSearch}
+            role="search"
+            className={`flex items-center border transition-colors ${
+              isScrolled
+                ? 'border-[#F7F2EA]/25 bg-[#F7F2EA]/10 focus-within:border-[#B08D57]'
+                : 'border-[#D9D1C4] bg-[#FBF8F3] focus-within:border-[#2B2B2B]'
+            }`}
+          >
+            <Search
+              className={`w-3.5 h-3.5 ml-2.5 shrink-0 ${
+                isScrolled ? 'text-[#F7F2EA]/65' : 'text-[#5C5852]'
+              }`}
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search fabrics"
+              placeholder="Search fabric name, code, weave, colour..."
+              className={`flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-xs outline-none ${
+                isScrolled
+                  ? 'text-[#F7F2EA] placeholder:text-[#F7F2EA]/55'
+                  : 'text-[#2B2B2B] placeholder:text-[#5C5852]/80'
+              }`}
+            />
+            {searchQuery && (
               <button
-                type="submit"
-                className="bg-[#111111] text-white px-5 py-2 text-[11px] font-medium tracking-[0.12em] uppercase cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  if (currentRoute === 'collection') {
+                    onBrowseWithFilters({});
+                  }
+                }}
+                aria-label="Clear search"
+                className={`px-1.5 ${
+                  isScrolled ? 'text-[#F7F2EA]/70' : 'text-[#5C5852]'
+                }`}
               >
-                Search
+                <X className="w-3.5 h-3.5" />
               </button>
-            </form>
-          </div>
-        )}
+            )}
+            <button
+              type="submit"
+              className="bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] px-3 py-1.5 text-[10px] font-mono uppercase tracking-[0.08em] cursor-pointer shrink-0 transition-colors"
+            >
+              Search
+            </button>
+          </form>
+        </div>
 
-        {/* Editorial Shop Fabrics Mega-Menu */}
+        {/* Browse Fabrics Mega-Menu */}
         {megaOpen && (
           <div
             onMouseEnter={openMega}
             onMouseLeave={scheduleCloseMega}
-            className="hidden lg:block absolute left-0 right-0 top-full border-t border-b border-[#D6D6D3] bg-[#FFFFFF] shadow-[0_24px_48px_rgba(0,0,0,0.08)] animate-mega-enter z-40"
+            className="hidden lg:block absolute left-0 right-0 top-full border-t border-b border-[#B08D57]/55 bg-[#FBF8F3] shadow-[0_24px_48px_rgba(43,43,43,0.08)] animate-mega-enter z-40"
           >
             <div className="max-w-[1440px] mx-auto px-10 py-8 grid grid-cols-12 gap-8">
-              {/* Usage */}
-              <div className="col-span-2 border-r border-[#D6D6D3] pr-6">
-                <p className="text-[10px] font-mono tracking-[0.16em] uppercase text-[#66635E] mb-3.5">
+              <div className="col-span-2 border-r border-[#D9D1C4] pr-6">
+                <p className="text-[10px] font-mono tracking-[0.16em] uppercase text-[#5C5852] pb-1.5 mb-3 border-b border-[#B08D57]/45">
                   By Application
                 </p>
                 <ul className="space-y-2">
@@ -334,7 +481,7 @@ export function Header({
                       <button
                         type="button"
                         onClick={() => handleFilterClick(u.filter)}
-                        className="text-xs font-medium text-[#111111] hover:text-[#A7957E] cursor-pointer text-left"
+                        className="text-xs font-medium text-[#2B2B2B] hover:text-[#7A1F32] cursor-pointer text-left"
                       >
                         {u.label}
                       </button>
@@ -343,9 +490,8 @@ export function Header({
                 </ul>
               </div>
 
-              {/* Material Types */}
-              <div className="col-span-2 border-r border-[#D6D6D3] pr-6">
-                <p className="text-[10px] font-mono tracking-[0.16em] uppercase text-[#66635E] mb-3.5">
+              <div className="col-span-2 border-r border-[#D9D1C4] pr-6">
+                <p className="text-[10px] font-mono tracking-[0.16em] uppercase text-[#5C5852] pb-1.5 mb-3 border-b border-[#B08D57]/45">
                   Fabric Types
                 </p>
                 <ul className="space-y-2">
@@ -354,7 +500,7 @@ export function Header({
                       <button
                         type="button"
                         onClick={() => handleFilterClick(t.filter)}
-                        className="text-xs text-[#111111] hover:text-[#A7957E] cursor-pointer text-left"
+                        className="text-xs text-[#2B2B2B] hover:text-[#7A1F32] cursor-pointer text-left"
                       >
                         {t.label}
                       </button>
@@ -363,9 +509,8 @@ export function Header({
                 </ul>
               </div>
 
-              {/* Designs */}
-              <div className="col-span-2 border-r border-[#D6D6D3] pr-6">
-                <p className="text-[10px] font-mono tracking-[0.16em] uppercase text-[#66635E] mb-3.5">
+              <div className="col-span-2 border-r border-[#D9D1C4] pr-6">
+                <p className="text-[10px] font-mono tracking-[0.16em] uppercase text-[#5C5852] pb-1.5 mb-3 border-b border-[#B08D57]/45">
                   Designs &amp; Craft
                 </p>
                 <ul className="space-y-2">
@@ -374,7 +519,7 @@ export function Header({
                       <button
                         type="button"
                         onClick={() => handleFilterClick(d.filter)}
-                        className="text-xs text-[#111111] hover:text-[#A7957E] cursor-pointer text-left"
+                        className="text-xs text-[#2B2B2B] hover:text-[#7A1F32] cursor-pointer text-left"
                       >
                         {d.label}
                       </button>
@@ -383,9 +528,8 @@ export function Header({
                 </ul>
               </div>
 
-              {/* Colours */}
-              <div className="col-span-2 border-r border-[#D6D6D3] pr-6">
-                <p className="text-[10px] font-mono tracking-[0.16em] uppercase text-[#66635E] mb-3.5">
+              <div className="col-span-2 border-r border-[#D9D1C4] pr-6">
+                <p className="text-[10px] font-mono tracking-[0.16em] uppercase text-[#5C5852] pb-1.5 mb-3 border-b border-[#B08D57]/45">
                   Colour Families
                 </p>
                 <div className="grid grid-cols-2 gap-2">
@@ -394,10 +538,10 @@ export function Header({
                       key={c.label}
                       type="button"
                       onClick={() => handleFilterClick(c.filter)}
-                      className="flex items-center gap-2 text-xs text-[#111111] hover:text-[#A7957E] cursor-pointer text-left"
+                      className="flex items-center gap-2 text-xs text-[#2B2B2B] hover:text-[#7A1F32] cursor-pointer text-left"
                     >
                       <span
-                        className="w-3.5 h-3.5 border border-black/20 shrink-0"
+                        className="w-3.5 h-3.5 border border-[#2B2B2B]/25 shrink-0"
                         style={{ backgroundColor: c.swatch }}
                       />
                       <span className="truncate">{c.label}</span>
@@ -406,58 +550,54 @@ export function Header({
                 </div>
               </div>
 
-              {/* Editorial Photography Feature */}
               <div className="col-span-4 flex flex-col justify-between gap-4">
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => handleFilterClick({ collectionTag: 'quiet-linen' })}
+                    onClick={() => handleFilterClick({ material: 'linen' })}
                     className="group text-left cursor-pointer"
                   >
-                    <div className="aspect-[4/3] overflow-hidden border border-[#D6D6D3] bg-[#F6F5F2]">
+                    <div className="aspect-[4/3] overflow-hidden border border-[#D9D1C4] group-hover:border-[#B08D57] bg-[#F7F2EA] transition-colors">
                       <img
                         src={MEDIA_ASSETS.linenBoucleMacro}
-                        alt="Belgian linen and tactile bouclé archive"
+                        alt="Linen and bouclé weaves"
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                     </div>
-                    <p className="mt-2 text-xs font-semibold text-[#111111]">
-                      Quiet Linen &amp; Flax
+                    <p className="mt-2 text-xs font-semibold text-[#2B2B2B]">
+                      Linen &amp; Flax
                     </p>
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleFilterClick({ collectionTag: 'bedroom-sanctuary' })}
+                    onClick={() => handleFilterClick({ material: 'velvet' })}
                     className="group text-left cursor-pointer"
                   >
-                    <div className="aspect-[4/3] overflow-hidden border border-[#D6D6D3] bg-[#F6F5F2]">
+                    <div className="aspect-[4/3] overflow-hidden border border-[#D9D1C4] group-hover:border-[#B08D57] bg-[#F7F2EA] transition-colors">
                       <img
                         src={MEDIA_ASSETS.velvetJacquardMacro}
-                        alt="Heavy drape velvets and jacquards"
+                        alt="Velvets and heavy weaves"
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                     </div>
-                    <p className="mt-2 text-xs font-semibold text-[#111111]">
-                      Velvets &amp; Blackouts
+                    <p className="mt-2 text-xs font-semibold text-[#2B2B2B]">
+                      Velvets &amp; Jacquards
                     </p>
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-[#D6D6D3]">
+                <div className="flex items-center justify-start gap-3 pt-3 border-t border-[#D9D1C4]">
                   <button
                     type="button"
                     onClick={() => handleNavClick('finder')}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111111] hover:underline underline-offset-4 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2B2B2B] hover:text-[#7A1F32] underline decoration-[#B08D57] underline-offset-4 cursor-pointer whitespace-nowrap"
                   >
                     <Compass className="w-3.5 h-3.5" />
-                    <span>Launch Adaptive Fabric Finder</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleNavClick('calculator')}
-                    className="text-xs font-mono text-[#66635E] hover:text-[#111111] cursor-pointer"
-                  >
-                    Metre Calculator &rarr;
+                    <span>Find Fabric Step by Step</span>
                   </button>
                 </div>
               </div>
@@ -466,15 +606,15 @@ export function Header({
         )}
       </header>
 
-      {/* Mobile Full-Screen Editorial Navigation Menu */}
+      {/* Mobile Full-Screen Navigation Menu */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#111111] text-[#FFFFFF] flex flex-col justify-between p-6 overflow-y-auto animate-fade-in-quick"
+          className="fixed inset-0 z-50 bg-[#2B2B2B] text-[#F7F2EA] flex flex-col justify-between p-6 overflow-y-auto animate-fade-in-quick"
           role="dialog"
           aria-modal="true"
           aria-label="Mobile menu"
         >
-          <div className="flex items-center justify-between pb-5 border-b border-white/15">
+          <div className="flex items-center justify-between pb-5 border-b border-[#B08D57]/45">
             <BrandLogo
               tone="light"
               variant="horizontal"
@@ -485,7 +625,7 @@ export function Header({
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close mobile menu"
-              className="p-2 text-white/80 hover:text-white cursor-pointer"
+              className="p-2 text-[#F7F2EA]/80 hover:text-[#F7F2EA] cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -495,7 +635,7 @@ export function Header({
             <button
               type="button"
               onClick={() => handleNavClick('home')}
-              className="block w-full text-left font-display text-2xl font-bold tracking-tight text-white/85 hover:text-white cursor-pointer"
+              className="block w-full text-left font-display text-2xl font-bold tracking-tight text-[#F7F2EA]/85 hover:text-[#F7F2EA] cursor-pointer"
             >
               Home
             </button>
@@ -504,103 +644,125 @@ export function Header({
                 key={item.route}
                 type="button"
                 onClick={() => handleNavClick(item.route)}
-                className="flex items-center justify-between w-full text-left font-display text-2xl font-bold tracking-tight text-white hover:text-[#A7957E] cursor-pointer"
+                className="flex items-center justify-between w-full text-left font-display text-2xl font-bold tracking-tight text-[#F7F2EA] hover:text-[#DDE2D5] cursor-pointer"
               >
                 <span>{item.label}</span>
-                <ArrowRight className="w-4 h-4 opacity-50" />
+                <ArrowRight className="w-4 h-4 text-[#B08D57]" />
               </button>
             ))}
-            <div className="pt-4 border-t border-white/15 grid grid-cols-2 gap-3 text-sm">
+            <div className="pt-3">
               <button
                 type="button"
-                onClick={() => handleNavClick('wishlist')}
-                className="text-left text-white/80 hover:text-white py-2 cursor-pointer"
+                onClick={() => handleNavClick('booking')}
+                className="w-full inline-flex items-center justify-between bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] px-5 py-3.5 text-xs font-mono font-semibold uppercase tracking-[0.12em] cursor-pointer transition-colors"
               >
-                Wishlist ({wishlistCount})
+                <span className="inline-flex items-center gap-2">
+                  <Calendar className="w-4 h-4" />
+                  <span>Book consultancy</span>
+                </span>
+                <ArrowRight className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => handleNavClick('calculator')}
-                className="text-left text-white/80 hover:text-white py-2 cursor-pointer"
-              >
-                Metre Calculator
-              </button>
+            </div>
+            <div className="pt-4 border-t border-[#F7F2EA]/15 grid grid-cols-2 gap-2 text-sm">
               <button
                 type="button"
                 onClick={() => handleNavClick('account')}
-                className="text-left text-white/80 hover:text-white py-2 cursor-pointer"
+                className="text-left text-[#F7F2EA]/85 hover:text-[#F7F2EA] py-2 min-h-[44px] cursor-pointer"
               >
-                Account
+                {session ? `Account` : 'Sign in'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavClick('about')}
+                className="text-left text-[#F7F2EA]/85 hover:text-[#F7F2EA] py-2 min-h-[44px] cursor-pointer"
+              >
+                About
               </button>
             </div>
           </nav>
 
-          <div className="pt-5 border-t border-white/15 space-y-4">
-            <button
-              type="button"
-              onClick={() => handleNavClick('booking')}
-              className="w-full bg-white text-[#111111] py-3.5 text-xs font-semibold tracking-[0.14em] uppercase cursor-pointer"
-            >
-              Book Free Home Consultancy
-            </button>
-            {onOpenGeneralEnquiry && (
-              <div className="flex items-center justify-end text-xs text-white/60">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenGeneralEnquiry();
-                  }}
-                  className="underline underline-offset-4 text-white/80 cursor-pointer"
-                >
-                  Contact Studio
-                </button>
-              </div>
-            )}
-          </div>
+          {onOpenGeneralEnquiry && (
+            <div className="pt-5 border-t border-[#F7F2EA]/15">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenGeneralEnquiry();
+                }}
+                className="w-full border border-[#F7F2EA]/40 hover:border-[#F7F2EA] text-[#F7F2EA] py-3.5 text-xs font-semibold tracking-[0.14em] uppercase cursor-pointer"
+              >
+                Send General Enquiry
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Compact Mobile Sticky Action Bar */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[#D6D6D3] bg-[#FFFFFF]/95 backdrop-blur-md grid grid-cols-4 h-14">
-        <button
-          type="button"
-          onClick={() => handleNavClick('collection')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium uppercase tracking-[0.06em] cursor-pointer ${
-            currentRoute === 'collection' ? 'text-[#111111] font-bold' : 'text-[#66635E]'
-          }`}
-        >
-          <span>Shop</span>
-        </button>
+      {/* Compact Mobile Sticky Action Bar: Find, Browse, My Rooms, Cart, Consult */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[#B08D57]/55 bg-[#F7F2EA]/95 backdrop-blur-md grid grid-cols-5 min-h-[54px] pb-safe">
         <button
           type="button"
           onClick={() => handleNavClick('finder')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium uppercase tracking-[0.06em] cursor-pointer ${
-            currentRoute === 'finder' ? 'text-[#111111] font-bold' : 'text-[#66635E]'
+          className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[9.5px] font-medium uppercase tracking-[0.04em] cursor-pointer transition-transform active:scale-[0.96] ${
+            currentRoute === 'finder' ? 'text-[#7A1F32] font-bold' : 'text-[#5C5852]'
           }`}
         >
+          {currentRoute === 'finder' && (
+            <span aria-hidden="true" className="absolute top-0 inset-x-3 h-[2px] bg-[#7A1F32]" />
+          )}
           <Compass className="w-4 h-4" strokeWidth={1.6} />
-          <span>Finder</span>
+          <span>Find</span>
         </button>
         <button
           type="button"
-          onClick={() => handleNavClick('booking')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium uppercase tracking-[0.06em] cursor-pointer ${
-            currentRoute === 'booking' ? 'text-[#111111] font-bold' : 'text-[#66635E]'
+          onClick={() => handleNavClick('collection')}
+          className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[9.5px] font-medium uppercase tracking-[0.04em] cursor-pointer transition-transform active:scale-[0.96] ${
+            currentRoute === 'collection' ? 'text-[#7A1F32] font-bold' : 'text-[#5C5852]'
           }`}
         >
-          <SwatchBook className="w-4 h-4" strokeWidth={1.6} />
-          <span>Consult</span>
+          {currentRoute === 'collection' && (
+            <span aria-hidden="true" className="absolute top-0 inset-x-3 h-[2px] bg-[#7A1F32]" />
+          )}
+          <Search className="w-4 h-4" strokeWidth={1.6} />
+          <span>Browse</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleNavClick('wishlist')}
+          className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[9.5px] font-medium uppercase tracking-[0.04em] cursor-pointer transition-transform active:scale-[0.96] ${
+            currentRoute === 'wishlist' ? 'text-[#7A1F32] font-bold' : 'text-[#5C5852]'
+          }`}
+        >
+          {currentRoute === 'wishlist' && (
+            <span aria-hidden="true" className="absolute top-0 inset-x-3 h-[2px] bg-[#7A1F32]" />
+          )}
+          <LayoutGrid className="w-4 h-4" strokeWidth={1.6} />
+          <span>Rooms{myRoomsCount > 0 ? ` (${myRoomsCount})` : ''}</span>
         </button>
         <button
           type="button"
           onClick={() => handleNavClick('cart')}
-          className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium uppercase tracking-[0.06em] cursor-pointer ${
-            currentRoute === 'cart' ? 'text-[#111111] font-bold' : 'text-[#66635E]'
+          className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[9.5px] font-medium uppercase tracking-[0.04em] cursor-pointer transition-transform active:scale-[0.96] ${
+            currentRoute === 'cart' ? 'text-[#7A1F32] font-bold' : 'text-[#5C5852]'
           }`}
         >
+          {currentRoute === 'cart' && (
+            <span aria-hidden="true" className="absolute top-0 inset-x-3 h-[2px] bg-[#7A1F32]" />
+          )}
           <BoutiqueBagIcon className="w-4 h-4" />
-          <span>Bag {cartCount > 0 ? `(${cartCount})` : ''}</span>
+          <span>Cart{cartCount > 0 ? ` (${cartCount})` : ''}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleNavClick('booking')}
+          className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[9.5px] font-semibold uppercase tracking-[0.04em] cursor-pointer transition-transform active:scale-[0.96] ${
+            currentRoute === 'booking'
+              ? 'bg-[#611827] text-[#F7F2EA]'
+              : 'bg-[#7A1F32] text-[#F7F2EA]'
+          }`}
+        >
+          <Calendar className="w-4 h-4" strokeWidth={1.6} />
+          <span>Consult</span>
         </button>
       </div>
     </>

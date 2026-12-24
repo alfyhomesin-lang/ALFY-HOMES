@@ -11,17 +11,59 @@ import { formatINR } from '../../data/fabrics';
 import {
   addRequestInternalEntry,
   subscribeRequestInternal,
+  updateConsultancyBooking,
   updateCustomerRequest,
+  updateFabricOrder,
+  updateSwatchRequest,
 } from '../../lib/firestoreService';
+import {
+  canTransitionOrderStatus,
+  isOrderWaitingForMeasurement,
+} from '../../lib/selectionRules';
 import type {
+  ConsultancyBooking,
+  ConsultancyStatus,
   CustomerRequest,
   CustomerRequestStatus,
   Fabric,
+  FabricOrder,
+  OrderStatus,
   RequestInternalEntry,
   RequestPriority,
   StaffMember,
+  SwatchRequest,
+  SwatchStatus,
 } from '../../types';
 import { FabricSwatch } from '../FabricSwatch';
+
+const ORDER_STATUSES: OrderStatus[] = [
+  'Placed',
+  'Confirmed',
+  'In Preparation',
+  'Dispatched',
+  'Delivered',
+  'Cancelled',
+];
+
+const SWATCH_STATUSES: SwatchStatus[] = [
+  'New',
+  'Confirmed',
+  'Payment pending',
+  'Preparing',
+  'Dispatched',
+  'Delivered',
+  'Cancelled',
+];
+
+const CONSULTANCY_STATUSES: ConsultancyStatus[] = [
+  'New',
+  'Confirmed',
+  'Staff Assigned',
+  'Visit Scheduled',
+  'Visit Completed',
+  'Reschedule Requested',
+  'Cancelled',
+];
 
 const REQUEST_STATUSES: CustomerRequestStatus[] = [
   'New',
@@ -39,6 +81,9 @@ const PRIORITIES: RequestPriority[] = ['Low', 'Normal', 'High', 'Urgent'];
 
 interface StaffInboxDrawerProps {
   request: CustomerRequest | null;
+  linkedConsultancy?: ConsultancyBooking | null;
+  linkedOrder?: FabricOrder | null;
+  linkedSwatch?: SwatchRequest | null;
   fabrics?: Fabric[];
   currentStaff: StaffMember;
   staffMembers: StaffMember[];
@@ -49,6 +94,9 @@ interface StaffInboxDrawerProps {
 
 export function StaffInboxDrawer({
   request,
+  linkedConsultancy = null,
+  linkedOrder = null,
+  linkedSwatch = null,
   fabrics = [],
   currentStaff,
   staffMembers,
@@ -69,6 +117,21 @@ export function StaffInboxDrawer({
   const [contactOutcome, setContactOutcome] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Linked Home Visit state
+  const [visitStatus, setVisitStatus] = useState<ConsultancyStatus>('New');
+  const [visitAssignedUid, setVisitAssignedUid] = useState('');
+  const [visitMeasurements, setVisitMeasurements] = useState<Record<string, string>>({});
+  const [visitSwatchesNote, setVisitSwatchesNote] = useState('');
+  const [visitOutcome, setVisitOutcome] = useState('');
+  const [savingVisit, setSavingVisit] = useState(false);
+
+  // Linked Order & Swatch states (unified request view)
+  const [orderStatus, setOrderStatus] = useState<OrderStatus>('Placed');
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [swatchStatus, setSwatchStatus] = useState<SwatchStatus>('New');
+  const [swatchRefInput, setSwatchRefInput] = useState('');
+  const [savingSwatch, setSavingSwatch] = useState(false);
+
   useEffect(() => {
     if (!request) {
       setEntries([]);
@@ -86,6 +149,37 @@ export function StaffInboxDrawer({
 
     return subscribeRequestInternal(request.id, setEntries);
   }, [request]);
+
+  useEffect(() => {
+    if (!linkedConsultancy) {
+      setVisitMeasurements({});
+      setVisitSwatchesNote('');
+      setVisitOutcome('');
+      return;
+    }
+    setVisitStatus(linkedConsultancy.status);
+    setVisitAssignedUid(linkedConsultancy.assignedStaffUid || '');
+    const map: Record<string, string> = {};
+    for (const rm of linkedConsultancy.rooms) {
+      map[rm.id] = rm.recordedMeasurements ?? '';
+    }
+    setVisitMeasurements(map);
+    setVisitSwatchesNote(linkedConsultancy.swatchesTakenSummary ?? '');
+    setVisitOutcome(linkedConsultancy.outcomeSummary ?? '');
+  }, [linkedConsultancy]);
+
+  useEffect(() => {
+    if (linkedOrder) {
+      setOrderStatus(linkedOrder.status);
+    }
+  }, [linkedOrder]);
+
+  useEffect(() => {
+    if (linkedSwatch) {
+      setSwatchStatus(linkedSwatch.status);
+      setSwatchRefInput(linkedSwatch.courierRef ?? '');
+    }
+  }, [linkedSwatch]);
 
   if (!request) return null;
 
@@ -186,6 +280,99 @@ export function StaffInboxDrawer({
       onFlash('Contact attempt logged.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveVisitUpdates = async () => {
+    if (!linkedConsultancy || savingVisit) return;
+    setSavingVisit(true);
+    try {
+      const assignedMember = staffMembers.find((m) => m.uid === visitAssignedUid);
+      const nextRooms = linkedConsultancy.rooms.map((rm) => ({
+        ...rm,
+        recordedMeasurements: (visitMeasurements[rm.id] ?? '').trim().slice(0, 600),
+      }));
+      await updateConsultancyBooking(
+        linkedConsultancy,
+        {
+          status: visitStatus,
+          assignedStaffUid:
+            currentStaff.role === 'ADMIN' ? visitAssignedUid : undefined,
+          assignedStaffName:
+            currentStaff.role === 'ADMIN'
+              ? assignedMember?.displayName || ''
+              : undefined,
+          rooms: nextRooms,
+          swatchesTakenSummary: visitSwatchesNote.trim(),
+          outcomeSummary: visitOutcome.trim(),
+        },
+        currentStaff,
+        `Updated visit status=${visitStatus}, measurements saved (${nextRooms.filter((r) => r.recordedMeasurements).length}/${nextRooms.length} items)`
+      );
+      if (
+        visitStatus === 'Visit Completed' &&
+        linkedOrder &&
+        isOrderWaitingForMeasurement(linkedOrder)
+      ) {
+        await updateFabricOrder(
+          linkedOrder,
+          { measurementsCompleted: true },
+          currentStaff
+        );
+        onFlash(
+          `Saved visit updates & released measurement hold on ${linkedOrder.orderCode}.`
+        );
+      } else {
+        onFlash(`Saved home visit updates for ${linkedConsultancy.bookingCode}.`);
+      }
+    } finally {
+      setSavingVisit(false);
+    }
+  };
+
+  const handleSaveOrderStatus = async (nextMeasurementsCompleted?: boolean) => {
+    if (!linkedOrder || savingOrder) return;
+    setSavingOrder(true);
+    try {
+      await updateFabricOrder(
+        linkedOrder,
+        {
+          status: orderStatus,
+          measurementsCompleted: nextMeasurementsCompleted,
+        },
+        currentStaff
+      );
+      onFlash(
+        nextMeasurementsCompleted
+          ? `Measurements recorded for ${linkedOrder.orderCode} — order unlocked.`
+          : `Order ${linkedOrder.orderCode} updated to ${orderStatus}.`
+      );
+    } catch (err) {
+      onFlash(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update order status.'
+      );
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const handleSaveSwatchStatus = async () => {
+    if (!linkedSwatch || savingSwatch) return;
+    setSavingSwatch(true);
+    try {
+      await updateSwatchRequest(
+        linkedSwatch,
+        {
+          status: swatchStatus,
+          courierRef: swatchRefInput.trim(),
+        },
+        currentStaff
+      );
+      onFlash(`Swatches ${linkedSwatch.reference} updated to ${swatchStatus}.`);
+    } finally {
+      setSavingSwatch(false);
     }
   };
 
@@ -371,6 +558,321 @@ export function StaffInboxDrawer({
               </div>
             )}
           </div>
+
+          {/* Separate Linked Order & Swatch Statuses (Unified Request View) */}
+          {(linkedOrder || linkedSwatch) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {linkedOrder && (
+                <div className="border border-[#B08D57]/60 bg-[#FBF8F3] p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#EAEAEA]">
+                    <div>
+                      <p className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#555555]">
+                        Order Status · {linkedOrder.orderCode}
+                      </p>
+                      <p className="text-xs font-mono text-[#111111] mt-0.5">
+                        {formatINR(linkedOrder.subtotal)} · {linkedOrder.items.length} item{linkedOrder.items.length === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    {isOrderWaitingForMeasurement(linkedOrder) && (
+                      <span className="px-2 py-0.5 text-[10px] font-mono bg-[#F7ECEE] text-[#7A1F32] border border-[#D8B4BC]">
+                        Measurement needed
+                      </span>
+                    )}
+                    {linkedOrder.measurementNeeded && linkedOrder.measurementsCompleted && (
+                      <span className="px-2 py-0.5 text-[10px] font-mono bg-[#DDE2D5] text-[#2B2B2B] border border-[#C6CEBC]">
+                        Measured
+                      </span>
+                    )}
+                  </div>
+
+                  <label className="block">
+                    <span className="block text-[11px] text-[#555555] mb-1">
+                      Order status
+                    </span>
+                    <select
+                      value={orderStatus}
+                      onChange={(e) => setOrderStatus(e.target.value as OrderStatus)}
+                      className="w-full bg-white border border-[#EAEAEA] px-3 py-2 text-xs text-[#111111]"
+                    >
+                      {ORDER_STATUSES.map((st) => {
+                        const blocked = !canTransitionOrderStatus(linkedOrder, st);
+                        return (
+                          <option key={st} value={st} disabled={blocked}>
+                            {st}{blocked ? ' (waiting for measurements)' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+
+                  {isOrderWaitingForMeasurement(linkedOrder) && (
+                    <p className="text-[11px] text-[#7A1F32]">
+                      Held until measured. Record measurements on the visit or release the hold below.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={savingOrder}
+                      onClick={() => void handleSaveOrderStatus()}
+                      className="bg-[#2B2B2B] text-white px-3.5 py-1.5 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                    >
+                      {savingOrder ? 'Saving...' : 'Save Order Status'}
+                    </button>
+                    {isOrderWaitingForMeasurement(linkedOrder) && (
+                      <button
+                        type="button"
+                        disabled={savingOrder}
+                        onClick={() => void handleSaveOrderStatus(true)}
+                        className="bg-[#7A1F32] text-white px-3.5 py-1.5 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                      >
+                        Mark Measured
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {linkedSwatch && (
+                <div className="border border-[#B08D57]/60 bg-[#FBF8F3] p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#EAEAEA]">
+                    <div>
+                      <p className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#555555]">
+                        Swatch Status · {linkedSwatch.reference}
+                      </p>
+                      <p className="text-xs text-[#111111] mt-0.5">
+                        {linkedSwatch.items.length} cutting{linkedSwatch.items.length === 1 ? '' : 's'} ·{' '}
+                        <span className="font-medium">
+                          {linkedSwatch.swatchDeliveryMethod === 'bring-to-visit'
+                            ? 'Bring to visit'
+                            : 'Deliver separately'}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <label className="block">
+                    <span className="block text-[11px] text-[#555555] mb-1">
+                      Swatch status
+                    </span>
+                    <select
+                      value={swatchStatus}
+                      onChange={(e) => setSwatchStatus(e.target.value as SwatchStatus)}
+                      className="w-full bg-white border border-[#EAEAEA] px-3 py-2 text-xs text-[#111111]"
+                    >
+                      {SWATCH_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="block text-[11px] text-[#555555] mb-1">
+                      Courier / tracking ref
+                    </span>
+                    <input
+                      type="text"
+                      value={swatchRefInput}
+                      onChange={(e) => setSwatchRefInput(e.target.value)}
+                      placeholder="Optional tracking ID"
+                      className="w-full bg-white border border-[#EAEAEA] px-3 py-1.5 text-xs font-mono text-[#111111]"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={savingSwatch}
+                    onClick={() => void handleSaveSwatchStatus()}
+                    className="bg-[#2B2B2B] text-white px-3.5 py-1.5 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                  >
+                    {savingSwatch ? 'Saving...' : 'Save Swatch Status'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Linked Home Visit Details, Fabrics to Carry & Measurements */}
+          {linkedConsultancy && (
+            <div className="border border-[#111111] bg-[#FAFAFA] p-4 space-y-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-[#EAEAEA]">
+                <div>
+                  <p className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#555555]">
+                    Home Visit · {linkedConsultancy.bookingCode}
+                  </p>
+                  <p className="text-xs font-mono text-[#111111] mt-0.5">
+                    {linkedConsultancy.preferredDate} · {linkedConsultancy.timeSlot} · PIN {linkedConsultancy.pinCode}
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 text-[11px] font-mono bg-white border border-[#EAEAEA] text-[#111111]">
+                  {linkedConsultancy.status}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block text-[11px] text-[#555555] mb-1">
+                    Visit Status
+                  </span>
+                  <select
+                    value={visitStatus}
+                    onChange={(e) =>
+                      setVisitStatus(e.target.value as ConsultancyStatus)
+                    }
+                    className="w-full bg-white border border-[#EAEAEA] px-3 py-2 text-xs text-[#111111]"
+                  >
+                    {CONSULTANCY_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {currentStaff.role === 'ADMIN' ? (
+                  <label className="block">
+                    <span className="block text-[11px] text-[#555555] mb-1">
+                      Assigned Person
+                    </span>
+                    <select
+                      value={visitAssignedUid}
+                      onChange={(e) => setVisitAssignedUid(e.target.value)}
+                      className="w-full bg-white border border-[#EAEAEA] px-3 py-2 text-xs text-[#111111]"
+                    >
+                      <option value="">Unassigned</option>
+                      {staffMembers
+                        .filter((m) => m.active)
+                        .map((m) => (
+                          <option key={m.uid} value={m.uid}>
+                            {m.displayName} ({m.role})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                ) : (
+                  <div className="text-xs">
+                    <span className="block text-[11px] text-[#555555] mb-1">
+                      Assigned Person
+                    </span>
+                    <p className="py-2 text-[#111111] font-medium">
+                      {linkedConsultancy.assignedStaffName || 'Unassigned'}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Fabrics to carry */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-medium text-[#555555] uppercase tracking-[0.06em]">
+                  Fabrics to Carry ({linkedConsultancy.selectedFabrics.length})
+                </p>
+                {linkedConsultancy.selectedFabrics.length === 0 ? (
+                  <p className="text-xs text-[#888888]">
+                    No specific fabrics selected for this visit.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {linkedConsultancy.selectedFabrics.map((sw, idx) => {
+                      const fabObj = fabrics.find((f) => f.id === sw.fabricId);
+                      return (
+                        <div
+                          key={`${sw.fabricId}-${idx}`}
+                          className="flex items-center gap-2.5 p-2 bg-white border border-[#EAEAEA]"
+                        >
+                          <div className="w-9 h-9 shrink-0 border border-[#EAEAEA] overflow-hidden">
+                            <FabricSwatch
+                              hex={sw.variantHex || '#888888'}
+                              accentHex={sw.variantHex || '#666666'}
+                              weave={fabObj?.weave || 'linen-slub'}
+                              opacity={fabObj?.opacity || 'light-filtering'}
+                              view="flat"
+                              photoUrl={sw.photoUrl ?? fabObj?.photoUrl}
+                              className="w-full h-full"
+                              label={sw.fabricName}
+                            />
+                          </div>
+                          <div className="min-w-0 text-xs">
+                            <p className="font-medium text-[#111111] truncate">
+                              {sw.fabricName}
+                            </p>
+                            <p className="text-[11px] text-[#555555] truncate">
+                              {sw.variantName}
+                              {sw.fabricSku ? ` · ${sw.fabricSku}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Record measurements during the visit */}
+              <div className="space-y-2.5 pt-2 border-t border-[#EAEAEA]">
+                <p className="text-[11px] font-medium text-[#555555] uppercase tracking-[0.06em]">
+                  Measurements Recorded During Visit
+                </p>
+                {linkedConsultancy.rooms.map((rm) => (
+                  <label key={rm.id} className="block">
+                    <span className="block text-[11px] text-[#111111] font-medium mb-1">
+                      {rm.roomName}
+                      {rm.serviceNeeded ? ` · ${rm.serviceNeeded}` : ''}
+                    </span>
+                    <input
+                      type="text"
+                      value={visitMeasurements[rm.id] ?? ''}
+                      onChange={(e) =>
+                        setVisitMeasurements((prev) => ({
+                          ...prev,
+                          [rm.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="e.g., Width 240 cm × Drop 275 cm, ceiling track"
+                      className="w-full bg-white border border-[#EAEAEA] px-3 py-2 text-xs text-[#111111]"
+                    />
+                  </label>
+                ))}
+
+                <label className="block">
+                  <span className="block text-[11px] text-[#555555] mb-1">
+                    Swatches Shown / Taken Note
+                  </span>
+                  <input
+                    type="text"
+                    value={visitSwatchesNote}
+                    onChange={(e) => setVisitSwatchesNote(e.target.value)}
+                    placeholder="Optional note on swatches carried or shortlisted"
+                    className="w-full bg-white border border-[#EAEAEA] px-3 py-2 text-xs text-[#111111]"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="block text-[11px] text-[#555555] mb-1">
+                    Visit Outcome Summary
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={visitOutcome}
+                    onChange={(e) => setVisitOutcome(e.target.value)}
+                    placeholder="Summary from site visit & next step"
+                    className="w-full bg-white border border-[#EAEAEA] px-3 py-2 text-xs text-[#111111]"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingVisit}
+                onClick={handleSaveVisitUpdates}
+                className="bg-[#111111] text-white px-5 py-2 text-xs font-medium cursor-pointer disabled:opacity-50"
+              >
+                {savingVisit ? 'Saving visit...' : 'Save Visit Updates'}
+              </button>
+            </div>
+          )}
 
           {/* Workflow Controls */}
           <div className="space-y-4 border border-[#EAEAEA] p-4">

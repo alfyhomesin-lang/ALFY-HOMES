@@ -1,20 +1,14 @@
-import type {
-  CartItem,
-  ContactDetails,
-  CustomerAccount,
-  CustomerSession,
-} from '../types';
+import type { CartItem, ContactDetails } from '../types';
 
 export const STORAGE_KEYS = {
   cart: 'alfy-cart-v1',
   projectRooms: 'alfy-project-rooms-v1',
   wishlistIds: 'alfy-wishlist-v1',
+  visitFabricIds: 'alfy-visit-fabrics-v1',
   finderSavedIds: 'alfy-finder-saved-v1',
   recentlyViewedIds: 'alfy-recent-fabrics-v1',
   contact: 'alfy-contact-v1',
-  accounts: 'alfy-accounts-v1',
-  session: 'alfy-session-v1',
-  coverSeen: 'alfy-cover-seen-v1',
+  coverSeen: 'alfy-cover-seen-v3',
 } as const;
 
 function safeJsonParse<T>(raw: string | null, fallback: T): T {
@@ -53,6 +47,17 @@ export function saveWishlistIds(ids: string[]): void {
   localStorage.setItem(STORAGE_KEYS.wishlistIds, JSON.stringify(ids));
 }
 
+// Home visit fabric shortlist (max 10 fabrics)
+export function loadVisitFabricIds(): string[] {
+  const parsed = safeJsonParse<string[]>(localStorage.getItem(STORAGE_KEYS.visitFabricIds), []);
+  return Array.isArray(parsed) ? Array.from(new Set(parsed.filter(Boolean))).slice(0, 10) : [];
+}
+
+export function saveVisitFabricIds(ids: string[]): void {
+  const clean = Array.from(new Set(ids.filter(Boolean))).slice(0, 10);
+  localStorage.setItem(STORAGE_KEYS.visitFabricIds, JSON.stringify(clean));
+}
+
 // Fabric Finder Saved Selections (for easy access in Consultancy Step 1)
 export function loadFinderSavedIds(): string[] {
   return safeJsonParse<string[]>(localStorage.getItem(STORAGE_KEYS.finderSavedIds), []);
@@ -80,35 +85,33 @@ export function saveContact(contact: ContactDetails): void {
   localStorage.setItem(STORAGE_KEYS.contact, JSON.stringify(contact));
 }
 
-// Customer storefront accounts (localStorage, hashed passwords only)
-export function loadAccounts(): CustomerAccount[] {
-  return safeJsonParse<CustomerAccount[]>(localStorage.getItem(STORAGE_KEYS.accounts), []);
-}
-
-export function saveAccounts(accounts: CustomerAccount[]): void {
-  localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(accounts));
-}
-
-// Signed-in customer storefront session (sessionStorage)
-export function loadSession(): CustomerSession | null {
-  return safeJsonParse<CustomerSession | null>(sessionStorage.getItem(STORAGE_KEYS.session), null);
-}
-
-export function saveSession(session: CustomerSession | null): void {
-  if (!session) {
-    sessionStorage.removeItem(STORAGE_KEYS.session);
-  } else {
-    sessionStorage.setItem(STORAGE_KEYS.session, JSON.stringify(session));
+// Cover seen (localStorage — show only on first visit, with sessionStorage mirror fallback)
+export function hasSeenCover(): boolean {
+  try {
+    return (
+      localStorage.getItem(STORAGE_KEYS.coverSeen) === '1' ||
+      sessionStorage.getItem(STORAGE_KEYS.coverSeen) === '1'
+    );
+  } catch {
+    try {
+      return sessionStorage.getItem(STORAGE_KEYS.coverSeen) === '1';
+    } catch {
+      return false;
+    }
   }
 }
 
-// Cover seen (sessionStorage — tab session only)
-export function hasSeenCover(): boolean {
-  return sessionStorage.getItem(STORAGE_KEYS.coverSeen) === '1';
-}
-
 export function markCoverSeen(): void {
-  sessionStorage.setItem(STORAGE_KEYS.coverSeen, '1');
+  try {
+    localStorage.setItem(STORAGE_KEYS.coverSeen, '1');
+  } catch {
+    // Ignore restricted storage frames
+  }
+  try {
+    sessionStorage.setItem(STORAGE_KEYS.coverSeen, '1');
+  } catch {
+    // Ignore restricted storage frames
+  }
 }
 
 export function generateReference(prefix: 'SW' | 'MV' | 'REQ' | 'CON' | 'ORD'): string {

@@ -9,7 +9,6 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { CURATED_COLLECTIONS, matchesCollectionTag } from '../data/collections';
 import {
   COLOUR_FAMILY_META,
   FABRICS,
@@ -226,7 +225,6 @@ export function CollectionPage({
     if (filters.priceRange && filters.priceRange !== 'all') count++;
     if (filters.widthTier && filters.widthTier !== 'all') count++;
     if (filters.performance && filters.performance !== 'all') count++;
-    if (filters.collectionTag && filters.collectionTag !== 'all') count++;
     return count;
   }, [filters]);
 
@@ -319,10 +317,6 @@ export function CollectionPage({
         }
       }
 
-      if (filters.collectionTag && filters.collectionTag !== 'all') {
-        if (!matchesCollectionTag(f, filters.collectionTag)) return false;
-      }
-
       if (savedOnly && !wishlistIds.includes(f.id)) {
         return false;
       }
@@ -345,16 +339,11 @@ export function CollectionPage({
     return list;
   }, [usagePool, filters, sortBy, savedOnly, wishlistIds]);
 
-  const activeCollectionObj =
-    filters.collectionTag && filters.collectionTag !== 'all'
-      ? CURATED_COLLECTIONS.find((c) => c.slug === filters.collectionTag)
-      : undefined;
-
   const filterPanelBody = (
     <div className="space-y-6 text-xs">
       {/* Composition / Fabric Type */}
       <div>
-        <p className="text-[10.5px] font-mono tracking-[0.14em] uppercase text-[#66635E] mb-2.5">
+        <p className="text-[10.5px] font-mono tracking-[0.14em] uppercase text-[#5C5852] mb-2.5">
           Material / Type
         </p>
         <div className="flex flex-wrap gap-1.5">
@@ -363,8 +352,8 @@ export function CollectionPage({
             onClick={() => onChangeFilters({ ...filters, material: 'all' })}
             className={`px-2.5 py-1.5 text-[11px] border cursor-pointer transition-colors ${
               filters.material === 'all'
-                ? 'bg-[#111111] text-[#FFFFFF] border-[#111111]'
-                : 'bg-[#FFFFFF] text-[#525252] border-[#D6D6D3] hover:border-[#111111]'
+                ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
+                : 'bg-[#FBF8F3] text-[#5C5852] border-[#D9D1C4] hover:border-[#2B2B2B]'
             }`}
           >
             All
@@ -383,8 +372,8 @@ export function CollectionPage({
                 }
                 className={`px-2.5 py-1.5 text-[11px] border cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#111111] text-[#FFFFFF] border-[#111111]'
-                    : 'bg-[#FFFFFF] text-[#111111] border-[#D6D6D3] hover:border-[#111111]'
+                    ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
+                    : 'bg-[#FBF8F3] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
                 }`}
               >
                 <span>{mat.label}</span>
@@ -398,8 +387,8 @@ export function CollectionPage({
       </div>
 
       {/* Colour Palette */}
-      <div className="pt-5 border-t border-[#D6D6D3]">
-        <p className="text-[10.5px] font-mono tracking-[0.14em] uppercase text-[#66635E] mb-2.5">
+      <div className="pt-5 border-t border-[#D9D1C4]">
+        <p className="text-[10.5px] font-mono tracking-[0.14em] uppercase text-[#5C5852] mb-2.5">
           Colour Palette
         </p>
         <div className="flex flex-wrap gap-1.5">
@@ -408,8 +397,8 @@ export function CollectionPage({
             onClick={() => onChangeFilters({ ...filters, colourFamily: 'all' })}
             className={`px-2.5 py-1.5 text-[11px] border cursor-pointer transition-colors ${
               filters.colourFamily === 'all'
-                ? 'bg-[#111111] text-[#FFFFFF] border-[#111111]'
-                : 'bg-[#FFFFFF] text-[#525252] border-[#D6D6D3] hover:border-[#111111]'
+                ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
+                : 'bg-[#FBF8F3] text-[#5C5852] border-[#D9D1C4] hover:border-[#2B2B2B]'
             }`}
           >
             Any
@@ -428,8 +417,8 @@ export function CollectionPage({
                 }
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] border cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#111111] text-[#FFFFFF] border-[#111111]'
-                    : 'bg-[#FFFFFF] text-[#111111] border-[#D6D6D3] hover:border-[#111111]'
+                    ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
+                    : 'bg-[#FBF8F3] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
                 }`}
               >
                 <span
@@ -445,9 +434,9 @@ export function CollectionPage({
       </div>
 
       {/* Pattern, Craft, Weave, Price, Width, Performance, Curated Edit */}
-      <div className="pt-5 border-t border-[#D6D6D3] space-y-3.5">
+      <div className="pt-5 border-t border-[#D9D1C4] space-y-3.5">
         <label className="block">
-          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#66635E] mb-1.5">
+          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#5C5852] mb-1.5">
             Pattern
           </span>
           <select
@@ -458,7 +447,7 @@ export function CollectionPage({
                 pattern: e.target.value as PatternId | 'all',
               })
             }
-            className="w-full bg-[#FFFFFF] border border-[#D6D6D3] px-3 py-2 text-xs text-[#111111]"
+            className="w-full bg-[#FBF8F3] border border-[#D9D1C4] px-3 py-2 text-xs text-[#2B2B2B]"
           >
             {PATTERN_OPTIONS.map((p) => (
               <option key={p.value} value={p.value}>
@@ -469,7 +458,7 @@ export function CollectionPage({
         </label>
 
         <label className="block">
-          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#66635E] mb-1.5">
+          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#5C5852] mb-1.5">
             Design Craft
           </span>
           <select
@@ -480,7 +469,7 @@ export function CollectionPage({
                 technique: e.target.value as TechniqueId | 'all',
               })
             }
-            className="w-full bg-[#FFFFFF] border border-[#D6D6D3] px-3 py-2 text-xs text-[#111111]"
+            className="w-full bg-[#FBF8F3] border border-[#D9D1C4] px-3 py-2 text-xs text-[#2B2B2B]"
           >
             {TECHNIQUE_OPTIONS.map((t) => (
               <option key={t.value} value={t.value}>
@@ -491,7 +480,7 @@ export function CollectionPage({
         </label>
 
         <label className="block">
-          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#66635E] mb-1.5">
+          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#5C5852] mb-1.5">
             Weave / Texture
           </span>
           <select
@@ -502,7 +491,7 @@ export function CollectionPage({
                 weave: e.target.value as WeavePattern | 'all',
               })
             }
-            className="w-full bg-[#FFFFFF] border border-[#D6D6D3] px-3 py-2 text-xs text-[#111111]"
+            className="w-full bg-[#FBF8F3] border border-[#D9D1C4] px-3 py-2 text-xs text-[#2B2B2B]"
           >
             <option value="all">Any Weave</option>
             {supportedWeaves.map((w) => (
@@ -514,7 +503,7 @@ export function CollectionPage({
         </label>
 
         <label className="block">
-          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#66635E] mb-1.5">
+          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#5C5852] mb-1.5">
             Price Tier
           </span>
           <select
@@ -525,7 +514,7 @@ export function CollectionPage({
                 priceRange: e.target.value as CollectionFilters['priceRange'],
               })
             }
-            className="w-full bg-[#FFFFFF] border border-[#D6D6D3] px-3 py-2 text-xs text-[#111111]"
+            className="w-full bg-[#FBF8F3] border border-[#D9D1C4] px-3 py-2 text-xs text-[#2B2B2B]"
           >
             {PRICE_OPTIONS.map((pr) => (
               <option key={pr.value} value={pr.value}>
@@ -536,7 +525,7 @@ export function CollectionPage({
         </label>
 
         <label className="block">
-          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#66635E] mb-1.5">
+          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#5C5852] mb-1.5">
             Roll Width
           </span>
           <select
@@ -547,7 +536,7 @@ export function CollectionPage({
                 widthTier: e.target.value as CollectionFilters['widthTier'],
               })
             }
-            className="w-full bg-[#FFFFFF] border border-[#D6D6D3] px-3 py-2 text-xs text-[#111111]"
+            className="w-full bg-[#FBF8F3] border border-[#D9D1C4] px-3 py-2 text-xs text-[#2B2B2B]"
           >
             <option value="all">All Widths</option>
             <option value="wide">Wide-Width (200 cm+ seamless drops)</option>
@@ -556,7 +545,7 @@ export function CollectionPage({
         </label>
 
         <label className="block">
-          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#66635E] mb-1.5">
+          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#5C5852] mb-1.5">
             Performance
           </span>
           <select
@@ -567,7 +556,7 @@ export function CollectionPage({
                 performance: e.target.value as CollectionFilters['performance'],
               })
             }
-            className="w-full bg-[#FFFFFF] border border-[#D6D6D3] px-3 py-2 text-xs text-[#111111]"
+            className="w-full bg-[#FBF8F3] border border-[#D9D1C4] px-3 py-2 text-xs text-[#2B2B2B]"
           >
             <option value="all">Any Performance</option>
             <option value="easy-care">Easy-Care</option>
@@ -575,37 +564,14 @@ export function CollectionPage({
             <option value="high-martindale">50k+ Martindale Rubs</option>
           </select>
         </label>
-
-        <label className="block">
-          <span className="block text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#66635E] mb-1.5">
-            Curated Edit
-          </span>
-          <select
-            value={filters.collectionTag ?? 'all'}
-            onChange={(e) =>
-              onChangeFilters({
-                ...filters,
-                collectionTag: e.target.value,
-              })
-            }
-            className="w-full bg-[#FFFFFF] border border-[#D6D6D3] px-3 py-2 text-xs text-[#111111]"
-          >
-            <option value="all">All Collections</option>
-            {CURATED_COLLECTIONS.map((col) => (
-              <option key={col.id} value={col.slug}>
-                {col.title}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
 
       {activeFilterCount > 0 && (
-        <div className="pt-4 border-t border-[#D6D6D3]">
+        <div className="pt-4 border-t border-[#D9D1C4]">
           <button
             type="button"
             onClick={onResetFilters}
-            className="w-full border border-[#111111] bg-[#FFFFFF] hover:bg-[#111111] hover:text-[#FFFFFF] text-[#111111] py-2.5 text-[11px] font-mono uppercase tracking-[0.12em] transition-colors cursor-pointer"
+            className="w-full border border-[#2B2B2B] bg-[#FBF8F3] hover:bg-[#2B2B2B] hover:text-[#FFFFFF] text-[#2B2B2B] py-2.5 text-[11px] font-mono uppercase tracking-[0.12em] transition-colors cursor-pointer"
           >
             Reset All Filters ({activeFilterCount})
           </button>
@@ -617,8 +583,8 @@ export function CollectionPage({
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-8 sm:pt-12 pb-16">
       {activeTargetRoom && (
-        <div className="mb-6 px-4 py-3 bg-[#F6F5F2] border border-[#111111] flex flex-wrap items-center justify-between gap-3 text-xs">
-          <p className="text-[#111111]">
+        <div className="mb-6 px-4 py-3 bg-[#F7F2EA] border border-[#2B2B2B] flex flex-wrap items-center justify-between gap-3 text-xs">
+          <p className="text-[#2B2B2B]">
             Selecting fabrics for <span className="font-semibold">{activeTargetRoom}</span> — click{' '}
             <span className="font-semibold">+ Add to room</span> on any cloth card.
           </p>
@@ -626,7 +592,7 @@ export function CollectionPage({
             <button
               type="button"
               onClick={onClearTargetRoom}
-              className="text-[#525252] hover:text-[#111111] underline underline-offset-4 cursor-pointer"
+              className="text-[#5C5852] hover:text-[#2B2B2B] underline underline-offset-4 cursor-pointer"
             >
               Clear room context
             </button>
@@ -635,35 +601,28 @@ export function CollectionPage({
       )}
 
       {/* Architectural Editorial Header */}
-      <div className="pb-6 border-b border-[#D6D6D3] flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div className="pb-6 border-b border-[#B08D57]/55 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <p className="text-[10.5px] font-mono tracking-[0.18em] uppercase text-[#A7957E] mb-2">
-            {activeCollectionObj ? activeCollectionObj.kicker : 'Archive Catalogue'}
+          <p className="text-[10.5px] font-mono tracking-[0.18em] uppercase text-[#5C5852] mb-2">
+            Catalogue
           </p>
-          <h1 className="font-display font-extrabold text-3xl sm:text-5xl text-[#111111] uppercase tracking-[-0.025em] leading-[1.02]">
-            {activeCollectionObj
-              ? activeCollectionObj.title
-              : filters.usage !== 'all'
-                ? USAGE_TITLES[filters.usage]
-                : 'Shop Fabrics.'}
+          <h1 className="font-display font-extrabold text-3xl sm:text-5xl text-[#2B2B2B] uppercase tracking-[-0.025em] leading-[1.02]">
+            {filters.usage !== 'all'
+              ? USAGE_TITLES[filters.usage]
+              : 'Browse Fabrics.'}
           </h1>
-          {activeCollectionObj && (
-            <p className="mt-2.5 font-editorial-serif text-base text-[#525252] max-w-2xl">
-              {activeCollectionObj.description}
-            </p>
-          )}
         </div>
-        <p className="text-xs font-mono text-[#66635E] tabular-nums uppercase tracking-[0.08em]">
+        <p className="text-xs font-mono text-[#5C5852] tabular-nums uppercase tracking-[0.08em]">
           Showing {filtered.length} of {fabrics.length} cloths
         </p>
       </div>
 
       {/* Top Controls Bar: Search, Usage Segmented Control, View & Sort */}
-      <div className="py-5 border-b border-[#D6D6D3] flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+      <div className="py-5 border-b border-[#D9D1C4] flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3 flex-1">
           <label className="relative flex-1 max-w-md block">
             <span className="sr-only">Search fabrics</span>
-            <Search className="w-4 h-4 text-[#66635E] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#5C5852] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={filters.search}
@@ -671,14 +630,14 @@ export function CollectionPage({
                 onChangeFilters({ ...filters, search: e.target.value })
               }
               placeholder="Search name, linen, velvet, ikat, shade, SKU..."
-              className="w-full bg-[#FFFFFF] border border-[#D6D6D3] pl-9 pr-8 py-2.5 text-sm text-[#111111] placeholder:text-[#66635E] focus:border-[#111111]"
+              className="w-full bg-[#FBF8F3] border border-[#D9D1C4] pl-9 pr-8 py-2.5 text-sm text-[#2B2B2B] placeholder:text-[#5C5852] focus:border-[#2B2B2B]"
             />
             {filters.search && (
               <button
                 type="button"
                 aria-label="Clear search"
                 onClick={() => onChangeFilters({ ...filters, search: '' })}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#66635E] hover:text-[#111111] cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5C5852] hover:text-[#2B2B2B] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -689,7 +648,7 @@ export function CollectionPage({
           <div
             role="group"
             aria-label="Filter by usage"
-            className="inline-flex flex-wrap border border-[#D6D6D3] bg-[#F6F5F2] p-0.5 self-start"
+            className="inline-flex flex-wrap border border-[#D9D1C4] bg-[#F7F2EA] p-0.5 self-start"
           >
             {USAGE_OPTIONS.map((opt) => (
               <button
@@ -698,8 +657,8 @@ export function CollectionPage({
                 onClick={() => handleUsageChange(opt.value)}
                 className={`px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer transition-colors ${
                   filters.usage === opt.value
-                    ? 'bg-[#111111] text-[#FFFFFF]'
-                    : 'text-[#525252] hover:text-[#111111]'
+                    ? 'bg-[#2B2B2B] text-[#FFFFFF]'
+                    : 'text-[#5C5852] hover:text-[#2B2B2B]'
                 }`}
               >
                 {opt.label}
@@ -715,12 +674,12 @@ export function CollectionPage({
               onClick={() => setSavedOnly((v) => !v)}
               className={`inline-flex items-center gap-1.5 border px-3 py-2 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
                 savedOnly
-                  ? 'border-[#111111] bg-[#111111] text-[#FFFFFF]'
-                  : 'border-[#D6D6D3] bg-[#FFFFFF] text-[#111111] hover:border-[#111111]'
+                  ? 'border-[#2B2B2B] bg-[#2B2B2B] text-[#FFFFFF]'
+                  : 'border-[#D9D1C4] bg-[#FBF8F3] text-[#2B2B2B] hover:border-[#2B2B2B]'
               }`}
             >
               <Bookmark className="w-3.5 h-3.5" fill={savedOnly ? 'currentColor' : 'none'} />
-              <span>Saved ({wishlistIds.length})</span>
+              <span>For visit ({wishlistIds.length}/10)</span>
             </button>
           )}
 
@@ -728,7 +687,7 @@ export function CollectionPage({
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
-            className="hidden lg:inline-flex items-center gap-2 border border-[#111111] bg-[#FFFFFF] text-[#111111] hover:bg-[#F6F5F2] px-3.5 py-2 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
+            className="hidden lg:inline-flex items-center gap-2 border border-[#2B2B2B] bg-[#FBF8F3] text-[#2B2B2B] hover:bg-[#F7F2EA] px-3.5 py-2 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>
@@ -743,8 +702,8 @@ export function CollectionPage({
             onClick={() => setMobileFiltersOpen((v) => !v)}
             className={`lg:hidden inline-flex items-center gap-2 border px-3.5 py-2 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
               mobileFiltersOpen
-                ? 'border-[#111111] bg-[#111111] text-[#FFFFFF]'
-                : 'border-[#111111] bg-[#FFFFFF] text-[#111111]'
+                ? 'border-[#2B2B2B] bg-[#2B2B2B] text-[#FFFFFF]'
+                : 'border-[#2B2B2B] bg-[#FBF8F3] text-[#2B2B2B]'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -754,13 +713,13 @@ export function CollectionPage({
           </button>
 
           {/* Grid / List View */}
-          <div className="inline-flex border border-[#D6D6D3] bg-[#F6F5F2] p-0.5">
+          <div className="inline-flex border border-[#D9D1C4] bg-[#F7F2EA] p-0.5">
             <button
               type="button"
               aria-label="Grid view"
               onClick={() => setViewMode('grid')}
               className={`p-1.5 cursor-pointer ${
-                viewMode === 'grid' ? 'bg-[#111111] text-[#FFFFFF]' : 'text-[#525252]'
+                viewMode === 'grid' ? 'bg-[#2B2B2B] text-[#FFFFFF]' : 'text-[#5C5852]'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -770,19 +729,19 @@ export function CollectionPage({
               aria-label="List view"
               onClick={() => setViewMode('list')}
               className={`p-1.5 cursor-pointer ${
-                viewMode === 'list' ? 'bg-[#111111] text-[#FFFFFF]' : 'text-[#525252]'
+                viewMode === 'list' ? 'bg-[#2B2B2B] text-[#FFFFFF]' : 'text-[#5C5852]'
               }`}
             >
               <List className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-[#525252]">
+          <label className="inline-flex items-center gap-2 text-xs text-[#5C5852]">
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortKey)}
               aria-label="Sort fabrics"
-              className="bg-[#FFFFFF] border border-[#D6D6D3] px-2.5 py-2 text-xs text-[#111111] focus:border-[#111111]"
+              className="bg-[#FBF8F3] border border-[#D9D1C4] px-2.5 py-2 text-xs text-[#2B2B2B] focus:border-[#2B2B2B]"
             >
               <option value="featured">Featured</option>
               <option value="newest">New arrivals</option>
@@ -796,7 +755,7 @@ export function CollectionPage({
 
       {/* Mobile Collapsible Filter Drawer */}
       {mobileFiltersOpen && (
-        <div className="lg:hidden py-6 border-b border-[#D6D6D3] bg-[#F6F5F2] px-4">
+        <div className="lg:hidden py-6 border-b border-[#D9D1C4] bg-[#F7F2EA] px-4">
           {filterPanelBody}
         </div>
       )}
@@ -806,17 +765,17 @@ export function CollectionPage({
         {sidebarOpen && (
           <aside
             aria-label="Architectural fabric filters"
-            className="hidden lg:block lg:col-span-3 border border-[#D6D6D3] bg-[#F6F5F2] p-5 sticky top-24"
+            className="hidden lg:block lg:col-span-3 border border-[#D9D1C4] bg-[#F7F2EA] p-5 sticky top-24"
           >
-            <div className="flex items-center justify-between pb-3.5 mb-5 border-b border-[#D6D6D3]">
-              <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#111111]">
+            <div className="flex items-center justify-between pb-3.5 mb-5 border-b border-[#D9D1C4]">
+              <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#2B2B2B]">
                 Refine Archive
               </span>
               {activeFilterCount > 0 && (
                 <button
                   type="button"
                   onClick={onResetFilters}
-                  className="text-[11px] text-[#111111] underline underline-offset-4 cursor-pointer"
+                  className="text-[11px] text-[#2B2B2B] underline underline-offset-4 cursor-pointer"
                 >
                   Clear ({activeFilterCount})
                 </button>
@@ -828,17 +787,17 @@ export function CollectionPage({
 
         <div className={sidebarOpen ? 'lg:col-span-9' : 'lg:col-span-12'}>
           {filtered.length === 0 ? (
-            <div className="py-20 text-center border border-[#D6D6D3] bg-[#F6F5F2] p-8">
-              <h2 className="font-display font-bold text-2xl uppercase text-[#111111]">
+            <div className="py-20 text-center border border-[#D9D1C4] bg-[#F7F2EA] p-8">
+              <h2 className="font-display font-bold text-2xl uppercase text-[#2B2B2B]">
                 No fabrics match those filters.
               </h2>
-              <p className="mt-2 text-sm text-[#525252]">
+              <p className="mt-2 text-sm text-[#5C5852]">
                 Try adjusting your fabric type, pattern, price tier, or colour selection.
               </p>
               <button
                 type="button"
                 onClick={onResetFilters}
-                className="mt-5 px-6 py-3 text-xs font-mono uppercase tracking-[0.12em] bg-[#111111] hover:bg-black text-[#FFFFFF] cursor-pointer"
+                className="mt-5 px-6 py-3 text-xs font-mono uppercase tracking-[0.12em] bg-[#2B2B2B] hover:bg-[#1E1E1E] text-[#FFFFFF] cursor-pointer"
               >
                 Show all {fabrics.length} fabrics
               </button>
@@ -862,7 +821,7 @@ export function CollectionPage({
                 return (
                   <article
                     key={fabric.id}
-                    className="group flex flex-col bg-[#FFFFFF] border border-[#D6D6D3] hover:border-[#111111] transition-colors p-3.5"
+                    className="group flex flex-col bg-[#FBF8F3] border border-[#D9D1C4] hover:border-[#2B2B2B] transition-colors p-3.5"
                   >
                     <div className="relative">
                       <button
@@ -870,7 +829,7 @@ export function CollectionPage({
                         onClick={() => onSelectFabric(fabric.id)}
                         className="text-left w-full block cursor-pointer focus-visible:outline-2"
                       >
-                        <div className="aspect-[4/5] w-full overflow-hidden bg-[#F6F5F2] border border-[#D6D6D3]">
+                        <div className="aspect-[4/5] w-full overflow-hidden bg-[#F7F2EA] border border-[#D9D1C4]">
                           <FabricSwatch
                             hex={activeVariant.hex}
                             accentHex={activeVariant.accentHex}
@@ -893,7 +852,7 @@ export function CollectionPage({
                           }}
                           aria-label={`Quick view ${fabric.name}`}
                           title="Quick view"
-                          className="w-8 h-8 flex items-center justify-center border border-[#D6D6D3] bg-[#FFFFFF]/95 text-[#111111] hover:border-[#111111] transition-colors cursor-pointer"
+                          className="w-8 h-8 flex items-center justify-center border border-[#D9D1C4] bg-[#FBF8F3]/95 text-[#2B2B2B] hover:border-[#2B2B2B] transition-colors cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
@@ -905,12 +864,12 @@ export function CollectionPage({
                               e.stopPropagation();
                               onToggleWishlist(fabric.id);
                             }}
-                            aria-label={isSaved ? `Remove ${fabric.name} from wishlist` : `Save ${fabric.name}`}
-                            title={isSaved ? 'Saved' : 'Save fabric'}
+                            aria-label={isSaved ? `Remove ${fabric.name} from visit` : `Add ${fabric.name} to visit`}
+                            title={isSaved ? 'In visit (click to remove)' : 'Add to visit (max 10)'}
                             className={`w-8 h-8 flex items-center justify-center border transition-colors cursor-pointer ${
                               isSaved
-                                ? 'bg-[#111111] text-[#FFFFFF] border-[#111111]'
-                                : 'bg-[#FFFFFF]/95 text-[#111111] border-[#D6D6D3] hover:border-[#111111]'
+                                ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
+                                : 'bg-[#FBF8F3]/95 text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
                             }`}
                           >
                             <Bookmark className="w-3.5 h-3.5" fill={isSaved ? 'currentColor' : 'none'} />
@@ -925,25 +884,26 @@ export function CollectionPage({
                         onClick={() => onSelectFabric(fabric.id)}
                         className="text-left cursor-pointer"
                       >
-                        <p className="font-mono text-[10px] text-[#66635E] uppercase tracking-[0.08em]">
+                        <p className="font-mono text-[10px] text-[#5C5852] uppercase tracking-[0.08em]">
                           {fabric.sku} · {MATERIAL_LABELS[fabric.material]}
+                          {fabric.isSample ? ' · Sample' : ''}
                         </p>
                         <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                          <h2 className="font-display font-bold text-base uppercase text-[#111111] tracking-[-0.01em] group-hover:underline underline-offset-4 truncate">
+                          <h2 className="font-display font-bold text-base uppercase text-[#2B2B2B] tracking-[-0.01em] group-hover:underline underline-offset-4 truncate">
                             {fabric.name}
                           </h2>
-                          <span className="font-mono text-xs font-medium tabular-nums text-[#111111] whitespace-nowrap shrink-0">
+                          <span className="font-mono text-xs font-medium tabular-nums text-[#2B2B2B] whitespace-nowrap shrink-0">
                             {formatINR(fabric.pricePerMetre)}/{sellingUnit === 'metre' ? 'm' : sellingUnit}
                           </span>
                         </div>
 
-                        <p className="mt-1 text-[11px] font-mono text-[#66635E]">
+                        <p className="mt-1 text-[11px] font-mono text-[#5C5852]">
                           {fabric.widthCm} cm · {stockLabel(fabric.stockStatus)}
                           {fabric.swatchAvailable !== false ? ' · Swatch ready' : ''}
                         </p>
                       </button>
 
-                      <div className="mt-3.5 pt-3 border-t border-[#D6D6D3] flex items-center justify-between gap-2">
+                      <div className="mt-3.5 pt-3 border-t border-[#D9D1C4] flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1 min-w-0">
                           {fabric.variants.slice(0, 5).map((v) => (
                             <span
@@ -953,7 +913,7 @@ export function CollectionPage({
                               style={{ backgroundColor: v.hex }}
                             />
                           ))}
-                          <span className="ml-1 text-[11px] font-mono text-[#66635E] truncate">
+                          <span className="ml-1 text-[11px] font-mono text-[#5C5852] truncate">
                             {fabric.variants.length}{' '}
                             {fabric.variants.length === 1 ? 'shade' : 'shades'}
                           </span>
@@ -973,7 +933,7 @@ export function CollectionPage({
                                     : 'curtains'
                               )
                             }
-                            className="inline-flex items-center gap-1 border border-[#D6D6D3] hover:border-[#111111] bg-[#F6F5F2] hover:bg-[#FFFFFF] px-2.5 py-1 text-[10.5px] font-mono uppercase text-[#111111] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                            className="inline-flex items-center gap-1 border border-[#D9D1C4] hover:border-[#2B2B2B] bg-[#F7F2EA] hover:bg-[#FBF8F3] px-2.5 py-1 text-[10.5px] font-mono uppercase text-[#2B2B2B] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                           >
                             <Plus className="w-3 h-3" />
                             <span>Add to room</span>
@@ -986,7 +946,7 @@ export function CollectionPage({
               })}
             </div>
           ) : (
-            <div className="divide-y divide-[#D6D6D3] border border-[#D6D6D3] bg-[#FFFFFF]">
+            <div className="divide-y divide-[#D9D1C4] border border-[#D9D1C4] bg-[#FBF8F3]">
               {filtered.map((fabric) => {
                 const activeVariant =
                   filters.colourFamily !== 'all'
@@ -1004,7 +964,7 @@ export function CollectionPage({
                       <button
                         type="button"
                         onClick={() => onSelectFabric(fabric.id)}
-                        className="w-24 h-28 shrink-0 border border-[#D6D6D3] overflow-hidden cursor-pointer bg-[#F6F5F2]"
+                        className="w-24 h-28 shrink-0 border border-[#D9D1C4] overflow-hidden cursor-pointer bg-[#F7F2EA]"
                       >
                         <FabricSwatch
                           hex={activeVariant.hex}
@@ -1018,30 +978,31 @@ export function CollectionPage({
                         />
                       </button>
                       <div className="min-w-0">
-                        <p className="font-mono text-[10.5px] text-[#66635E]">
+                        <p className="font-mono text-[10.5px] text-[#5C5852]">
                           {fabric.sku} · {MATERIAL_LABELS[fabric.material]} · {fabric.widthCm} cm · {fabric.gsm} gsm
+                          {fabric.isSample ? ' · Sample' : ''}
                         </p>
                         <button
                           type="button"
                           onClick={() => onSelectFabric(fabric.id)}
-                          className="font-display font-bold text-lg uppercase text-[#111111] hover:underline underline-offset-4 text-left cursor-pointer"
+                          className="font-display font-bold text-lg uppercase text-[#2B2B2B] hover:underline underline-offset-4 text-left cursor-pointer"
                         >
                           {fabric.name}
                         </button>
-                        <p className="text-xs text-[#525252] truncate mt-0.5">
+                        <p className="text-xs text-[#5C5852] truncate mt-0.5">
                           {fabric.composition} · {fabric.variants.length} shades
                         </p>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 shrink-0">
-                      <span className="font-mono text-sm text-[#111111] tabular-nums mr-2">
+                      <span className="font-mono text-sm text-[#2B2B2B] tabular-nums mr-2">
                         {formatINR(fabric.pricePerMetre)}/m
                       </span>
                       <button
                         type="button"
                         onClick={() => setQuickViewFabric(fabric)}
-                        className="border border-[#D6D6D3] hover:border-[#111111] px-3 py-1.5 text-xs text-[#111111] cursor-pointer"
+                        className="border border-[#D9D1C4] hover:border-[#2B2B2B] px-3 py-1.5 text-xs text-[#2B2B2B] cursor-pointer"
                       >
                         Quick View
                       </button>
@@ -1059,7 +1020,7 @@ export function CollectionPage({
                                   : 'curtains'
                             )
                           }
-                          className="bg-[#111111] text-[#FFFFFF] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+                          className="bg-[#2B2B2B] text-[#FFFFFF] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
                         >
                           + Add to Room
                         </button>
@@ -1068,8 +1029,13 @@ export function CollectionPage({
                         <button
                           type="button"
                           onClick={() => onToggleWishlist(fabric.id)}
-                          aria-label="Toggle save"
-                          className="p-2 border border-[#D6D6D3] text-[#111111] cursor-pointer"
+                          aria-label={isSaved ? 'Remove from visit' : 'Add to visit'}
+                          title={isSaved ? 'In visit' : 'Add to visit (max 10)'}
+                          className={`p-2 border cursor-pointer ${
+                            isSaved
+                              ? 'bg-[#2B2B2B] text-[#F7F2EA] border-[#2B2B2B]'
+                              : 'border-[#D9D1C4] text-[#2B2B2B]'
+                          }`}
                         >
                           <Bookmark className="w-3.5 h-3.5" fill={isSaved ? 'currentColor' : 'none'} />
                         </button>
@@ -1085,11 +1051,11 @@ export function CollectionPage({
 
       {/* Recently Viewed Strip */}
       {recentlyViewedFabrics.length > 0 && (
-        <section className="mt-20 pt-10 border-t border-[#D6D6D3]">
-          <p className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-[#A7957E] mb-1.5">
+        <section className="mt-20 pt-10 border-t border-[#D9D1C4]">
+          <p className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-[#5C5852] mb-1.5">
             Continue Comparing
           </p>
-          <h2 className="font-display font-bold text-2xl sm:text-3xl uppercase text-[#111111] mb-6">
+          <h2 className="font-display font-bold text-2xl sm:text-3xl uppercase text-[#2B2B2B] mb-6">
             Recently Viewed Fabrics
           </h2>
           <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
@@ -1100,9 +1066,9 @@ export function CollectionPage({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectFabric(item.id)}
-                  className="w-52 shrink-0 text-left bg-[#FFFFFF] border border-[#D6D6D3] hover:border-[#111111] transition-colors p-3 cursor-pointer"
+                  className="w-52 shrink-0 text-left bg-[#FBF8F3] border border-[#D9D1C4] hover:border-[#2B2B2B] transition-colors p-3 cursor-pointer"
                 >
-                  <div className="aspect-[4/5] bg-[#F6F5F2] border border-[#D6D6D3] overflow-hidden">
+                  <div className="aspect-[4/5] bg-[#F7F2EA] border border-[#D9D1C4] overflow-hidden">
                     <FabricSwatch
                       hex={v.hex}
                       accentHex={v.accentHex}
@@ -1114,11 +1080,12 @@ export function CollectionPage({
                       label={item.name}
                     />
                   </div>
-                  <p className="mt-3 font-display font-bold text-sm uppercase text-[#111111] truncate">
+                  <p className="mt-3 font-display font-bold text-sm uppercase text-[#2B2B2B] truncate">
                     {item.name}
                   </p>
-                  <p className="text-[11px] font-mono text-[#66635E] mt-0.5 tabular-nums">
+                  <p className="text-[11px] font-mono text-[#5C5852] mt-0.5 tabular-nums">
                     {formatINR(item.pricePerMetre)}/m
+                    {item.isSample ? ' · Sample' : ''}
                   </p>
                 </button>
               );

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { formatINR } from '../data/fabrics';
+import { MAX_SWATCHES, SAVED_CATEGORY_OPTIONS } from '../lib/selectionRules';
 import {
   PRESET_PROJECT_ROOMS,
   SELECT_LATER_ROOM,
   type CartItemMode,
   type Fabric,
+  type SavedItemCategory,
+  type SavedItemIntent,
 } from '../types';
 import { FabricSwatch } from './FabricSwatch';
 
@@ -17,15 +20,29 @@ interface RoomAssignModalProps {
   initialMetres?: number;
   initialRoom?: string;
   existingRooms: string[];
+  currentSwatchCount?: number;
   onClose: () => void;
   onConfirm: (payload: {
     room: string;
     fabric: Fabric;
     variantId: string;
     mode: CartItemMode;
+    category: SavedItemCategory;
+    intent: SavedItemIntent;
+    measurementNeeded?: boolean;
     metres: number;
     note?: string;
   }) => void;
+}
+
+function inferDefaultCategory(fabric: Fabric, initialMode?: CartItemMode): SavedItemCategory {
+  if (initialMode === 'sheers') return 'sheers';
+  if (initialMode === 'upholstery') return 'upholstery';
+  if (initialMode === 'curtains') return 'curtains';
+  if (fabric.opacity === 'sheer' || fabric.material === 'sheer') return 'sheers';
+  if (fabric.use === 'upholstery') return 'upholstery';
+  if (fabric.applications?.includes('light-upholstery')) return 'light-upholstery';
+  return 'curtains';
 }
 
 export function RoomAssignModal({
@@ -36,28 +53,40 @@ export function RoomAssignModal({
   initialMetres = 4,
   initialRoom,
   existingRooms,
+  currentSwatchCount = 0,
   onClose,
   onConfirm,
 }: RoomAssignModalProps) {
   const [selectedVariantId, setSelectedVariantId] = useState('');
-  const [mode, setMode] = useState<CartItemMode>(initialMode ?? 'curtains');
+  const [category, setCategory] = useState<SavedItemCategory>('curtains');
+  const [intent, setIntent] = useState<SavedItemIntent>('order');
+  const [measurementNeeded, setMeasurementNeeded] = useState(false);
   const [metresStr, setMetresStr] = useState(String(initialMetres || 4));
   const [selectedRoom, setSelectedRoom] = useState<string>('Living Room');
   const [showNewRoomInput, setShowNewRoomInput] = useState(false);
   const [customRoomName, setCustomRoomName] = useState('');
   const [note, setNote] = useState('');
+  const [swatchLimitMsg, setSwatchLimitMsg] = useState<string | null>(null);
+
+  const swatchCapReached = currentSwatchCount >= MAX_SWATCHES;
 
   useEffect(() => {
     if (!open || !fabric) return;
     setSelectedVariantId(initialVariantId || fabric.variants[0]?.id || '');
-    const defaultMode: CartItemMode =
-      initialMode ??
-      (fabric.opacity === 'sheer' || fabric.material === 'sheer'
-        ? 'sheers'
-        : fabric.use === 'upholstery'
-          ? 'upholstery'
-          : 'curtains');
-    setMode(defaultMode);
+    setCategory(inferDefaultCategory(fabric, initialMode));
+    const wantsSwatch = initialMode === 'swatch';
+    if (wantsSwatch && currentSwatchCount < MAX_SWATCHES) {
+      setIntent('swatch');
+      setSwatchLimitMsg(null);
+    } else {
+      setIntent('order');
+      setSwatchLimitMsg(
+        wantsSwatch && currentSwatchCount >= MAX_SWATCHES
+          ? `You already have ${MAX_SWATCHES} swatches saved (maximum). Added as "Order fabric" instead — you can remove a swatch in My Rooms or Cart.`
+          : null
+      );
+    }
+    setMeasurementNeeded(false);
     setMetresStr(String(initialMetres > 0 ? initialMetres : 4));
     const fallbackRoom =
       initialRoom ||
@@ -69,7 +98,16 @@ export function RoomAssignModal({
     setShowNewRoomInput(false);
     setCustomRoomName('');
     setNote('');
-  }, [open, fabric, initialVariantId, initialMode, initialMetres, initialRoom, existingRooms]);
+  }, [
+    open,
+    fabric,
+    initialVariantId,
+    initialMode,
+    initialMetres,
+    initialRoom,
+    existingRooms,
+    currentSwatchCount,
+  ]);
 
   const roomOptions = useMemo(() => {
     const merged = new Set<string>();
@@ -88,17 +126,40 @@ export function RoomAssignModal({
     fabric.variants.find((v) => v.id === selectedVariantId) ?? fabric.variants[0];
   const parsedMetres = Math.max(1, Math.round(parseFloat(metresStr) || 1));
 
+  const handleIntentChange = (next: SavedItemIntent) => {
+    if (next === 'swatch' && swatchCapReached) {
+      setSwatchLimitMsg(
+        `Maximum ${MAX_SWATCHES} swatches per selection. Remove or switch an existing swatch first.`
+      );
+      return;
+    }
+    setSwatchLimitMsg(null);
+    setIntent(next);
+  };
+
   const handleConfirm = () => {
     const resolvedRoom = showNewRoomInput
       ? customRoomName.trim() || 'Other'
       : selectedRoom;
 
+    const legacyMode: CartItemMode =
+      intent === 'swatch'
+        ? 'swatch'
+        : category === 'sheers'
+          ? 'sheers'
+          : category === 'upholstery' || category === 'light-upholstery'
+            ? 'upholstery'
+            : 'curtains';
+
     onConfirm({
       room: resolvedRoom,
       fabric,
       variantId: variant.id,
-      mode,
-      metres: mode === 'swatch' ? 0 : parsedMetres,
+      mode: legacyMode,
+      category,
+      intent,
+      measurementNeeded: intent === 'order' ? measurementNeeded : false,
+      metres: intent === 'swatch' ? 0 : parsedMetres,
       note: note.trim() || undefined,
     });
     onClose();
@@ -111,10 +172,10 @@ export function RoomAssignModal({
       aria-modal="true"
       aria-labelledby="room-assign-title"
     >
-      <div className="w-full max-w-lg bg-white border border-[#000000]/20 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-[#EAEAEA]">
+      <div className="w-full max-w-lg bg-[#FBF8F3] border border-[#B08D57]/60 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-[#B08D57]/55">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 shrink-0 border border-[#EAEAEA] overflow-hidden bg-[#FAFAFA]">
+            <div className="w-12 h-12 shrink-0 border border-[#D9D1C4] overflow-hidden bg-[#F7F2EA]">
               <FabricSwatch
                 hex={variant.hex}
                 accentHex={variant.accentHex}
@@ -127,14 +188,14 @@ export function RoomAssignModal({
               />
             </div>
             <div className="min-w-0">
-              <p className="text-[10.5px] font-mono uppercase tracking-[0.16em] text-[#A7957E]">
-                Assign to your project
+              <p className="text-[10.5px] font-mono uppercase tracking-[0.16em] text-[#5C5852]">
+                Save to your room card
               </p>
               <h2
                 id="room-assign-title"
-                className="font-display font-bold text-lg sm:text-xl uppercase text-[#111111] truncate"
+                className="font-display font-bold text-lg sm:text-xl uppercase text-[#2B2B2B] truncate"
               >
-                Which room is this fabric for?
+                Choose room &amp; category
               </h2>
             </div>
           </div>
@@ -142,18 +203,18 @@ export function RoomAssignModal({
             type="button"
             onClick={onClose}
             aria-label="Close room picker"
-            className="p-1.5 text-[#555555] hover:text-[#111111] cursor-pointer shrink-0"
+            className="p-1.5 text-[#5C5852] hover:text-[#2B2B2B] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-6 space-y-5">
-          <div className="flex items-baseline justify-between gap-3 text-xs border-b border-[#EAEAEA] pb-3">
-            <span className="font-medium text-[#111111]">
+          <div className="flex items-baseline justify-between gap-3 text-xs border-b border-[#D9D1C4] pb-3">
+            <span className="font-medium text-[#2B2B2B]">
               {fabric.name} · {variant.name}
             </span>
-            <span className="font-mono tabular-nums text-[#555555]">
+            <span className="font-mono tabular-nums text-[#5C5852]">
               {formatINR(fabric.pricePerMetre)}/m
             </span>
           </div>
@@ -161,8 +222,8 @@ export function RoomAssignModal({
           {/* Shade selection */}
           {fabric.variants.length > 1 && (
             <div>
-              <p className="text-xs font-medium text-[#555555] mb-2">
-                Shade: <span className="text-[#111111]">{variant.name}</span>
+              <p className="text-xs font-medium text-[#5C5852] mb-2">
+                Shade: <span className="text-[#2B2B2B]">{variant.name}</span>
               </p>
               <div className="flex flex-wrap gap-2">
                 {fabric.variants.map((v) => {
@@ -174,7 +235,7 @@ export function RoomAssignModal({
                       onClick={() => setSelectedVariantId(v.id)}
                       title={v.name}
                       className={`w-8 h-8 border p-0.5 cursor-pointer transition-colors ${
-                        active ? 'border-[#000000]' : 'border-[#EAEAEA] hover:border-[#888888]'
+                        active ? 'border-[#B08D57] ring-1 ring-[#B08D57]' : 'border-[#D9D1C4] hover:border-[#2B2B2B]'
                       }`}
                     >
                       <span
@@ -188,19 +249,19 @@ export function RoomAssignModal({
             </div>
           )}
 
-          {/* Room choices */}
+          {/* 1. Room choices */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-2.5">
-              <span className="text-xs font-medium text-[#555555]">
-                Select a room {existingRooms.length > 0 ? '(includes rooms in your cart)' : ''}
+              <span className="text-xs font-medium text-[#5C5852]">
+                1. Room {existingRooms.length > 0 ? '(includes your saved rooms)' : ''}
               </span>
               <button
                 type="button"
                 onClick={() => setShowNewRoomInput((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#111111] underline underline-offset-4 cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#2B2B2B] underline underline-offset-4 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Add New Room</span>
+                <span>Add new room</span>
               </button>
             </div>
 
@@ -218,13 +279,13 @@ export function RoomAssignModal({
                     }}
                     className={`px-3 py-2.5 text-left text-xs border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                       active
-                        ? 'bg-[#000000] text-white border-[#000000]'
-                        : 'bg-[#FAFAFA] text-[#111111] border-[#EAEAEA] hover:border-[#111111]'
+                        ? 'bg-[#2B2B2B] text-[#F7F2EA] border-[#2B2B2B]'
+                        : 'bg-[#F7F2EA] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
                     }`}
                   >
                     <span className="truncate">
                       {roomName}
-                      {isExisting ? ' (In cart)' : ''}
+                      {isExisting ? ' (saved)' : ''}
                     </span>
                     {active && <Check className="w-3.5 h-3.5 shrink-0" />}
                   </button>
@@ -239,11 +300,11 @@ export function RoomAssignModal({
                 }}
                 className={`col-span-2 px-3 py-2 text-left text-xs border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                   !showNewRoomInput && selectedRoom === SELECT_LATER_ROOM
-                    ? 'bg-[#000000] text-white border-[#000000]'
-                    : 'bg-white text-[#555555] border-[#EAEAEA] hover:border-[#111111]'
+                    ? 'bg-[#2B2B2B] text-[#F7F2EA] border-[#2B2B2B]'
+                    : 'bg-[#FBF8F3] text-[#5C5852] border-[#D9D1C4] hover:border-[#2B2B2B]'
                 }`}
               >
-                <span>{SELECT_LATER_ROOM} — assign room when reviewing cart</span>
+                <span>{SELECT_LATER_ROOM} — assign room later</span>
                 {!showNewRoomInput && selectedRoom === SELECT_LATER_ROOM && (
                   <Check className="w-3.5 h-3.5 shrink-0" />
                 )}
@@ -252,7 +313,7 @@ export function RoomAssignModal({
 
             {showNewRoomInput && (
               <div className="mt-3">
-                <label className="block text-xs text-[#555555] mb-1">
+                <label className="block text-xs text-[#5C5852] mb-1">
                   New room or space name
                 </label>
                 <input
@@ -261,92 +322,149 @@ export function RoomAssignModal({
                   value={customRoomName}
                   onChange={(e) => setCustomRoomName(e.target.value)}
                   placeholder="e.g., Parents' Bedroom, Pooja Room, Lounge..."
-                  className="w-full bg-[#FAFAFA] border border-[#000000] px-3 py-2 text-sm text-[#111111]"
+                  className="w-full bg-[#F7F2EA] border border-[#2B2B2B] px-3 py-2 text-sm text-[#2B2B2B]"
                 />
               </div>
             )}
           </div>
 
-          {/* Usage mode + metres */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1 border-t border-[#EAEAEA]">
-            <div>
-              <span className="block text-xs text-[#555555] mb-1.5">Add as</span>
-              <div className="grid grid-cols-2 border border-[#EAEAEA] bg-[#FAFAFA] p-0.5">
-                {(
-                  [
-                    { id: 'curtains', label: 'Curtains' },
-                    { id: 'sheers', label: 'Sheers' },
-                    { id: 'upholstery', label: 'Upholstery' },
-                    { id: 'swatch', label: 'Swatch' },
-                  ] as { id: CartItemMode; label: string }[]
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setMode(m.id)}
-                    className={`py-2 text-xs font-medium cursor-pointer transition-colors ${
-                      mode === m.id
-                        ? 'bg-[#000000] text-white'
-                        : 'text-[#555555] hover:text-[#111111]'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
+          {/* 2. Category */}
+          <div className="pt-3 border-t border-[#D9D1C4]">
+            <span className="block text-xs font-medium text-[#5C5852] mb-2">
+              2. Category
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {SAVED_CATEGORY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setCategory(opt.id)}
+                  className={`py-2 px-2 text-xs font-medium border cursor-pointer transition-colors ${
+                    category === opt.id
+                      ? 'bg-[#2B2B2B] text-[#F7F2EA] border-[#2B2B2B]'
+                      : 'bg-[#F7F2EA] text-[#5C5852] border-[#D9D1C4] hover:border-[#2B2B2B] hover:text-[#2B2B2B]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 3. Choice: Order fabric (default) vs Swatch first (max 5) */}
+          <div className="pt-3 border-t border-[#D9D1C4] space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-xs font-medium text-[#5C5852]">
+                3. How would you like to save this?
+              </span>
+              <span className="text-[11px] font-mono text-[#5C5852] tabular-nums">
+                Swatches: {currentSwatchCount}/{MAX_SWATCHES}
+              </span>
             </div>
 
-            {mode !== 'swatch' ? (
-              <label className="block">
-                <span className="block text-xs text-[#555555] mb-1.5">
-                  Quantity (metres)
-                </span>
-                <input
-                  type="number"
-                  min="1"
-                  max="200"
-                  value={metresStr}
-                  onChange={(e) => setMetresStr(e.target.value)}
-                  className="w-full bg-[#FAFAFA] border border-[#EAEAEA] px-3 py-2 text-sm font-mono tabular-nums text-[#111111]"
-                />
-              </label>
-            ) : (
-              <div className="flex items-end pb-2 text-xs text-[#555555]">
-                12 × 12 cm complimentary cutting
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleIntentChange('order')}
+                className={`py-2.5 px-3 text-xs font-medium border cursor-pointer transition-colors ${
+                  intent === 'order'
+                    ? 'bg-[#7A1F32] text-[#F7F2EA] border-[#7A1F32]'
+                    : 'bg-[#F7F2EA] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
+                }`}
+              >
+                Order fabric
+              </button>
+              <button
+                type="button"
+                onClick={() => handleIntentChange('swatch')}
+                className={`py-2.5 px-3 text-xs font-medium border cursor-pointer transition-colors ${
+                  intent === 'swatch'
+                    ? 'bg-[#2B2B2B] text-[#F7F2EA] border-[#2B2B2B]'
+                    : swatchCapReached
+                      ? 'bg-[#F7F2EA] text-[#8E8980] border-[#D9D1C4] opacity-70'
+                      : 'bg-[#F7F2EA] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
+                }`}
+              >
+                Swatch first ({currentSwatchCount}/{MAX_SWATCHES})
+              </button>
+            </div>
+
+            {swatchLimitMsg && (
+              <p
+                role="alert"
+                className="text-[11.5px] text-[#7A1F32] bg-[#F7ECEE] border border-[#D8B4BC] px-3 py-2"
+              >
+                {swatchLimitMsg}
+              </p>
+            )}
+
+            {intent === 'order' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-1">
+                <label className="block">
+                  <span className="block text-xs text-[#5C5852] mb-1">
+                    Estimated metres
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="200"
+                    value={metresStr}
+                    onChange={(e) => setMetresStr(e.target.value)}
+                    className="w-full bg-[#F7F2EA] border border-[#D9D1C4] px-3 py-2 text-sm font-mono tabular-nums text-[#2B2B2B]"
+                  />
+                </label>
+                <label className="flex items-start gap-2.5 pt-4 sm:pt-5 text-xs text-[#2B2B2B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={measurementNeeded}
+                    onChange={(e) => setMeasurementNeeded(e.target.checked)}
+                    className="mt-0.5 accent-[#7A1F32]"
+                  />
+                  <span>
+                    Measurement needed
+                    <span className="block text-[11px] text-[#5C5852]">
+                      Order waits until site measurements are recorded
+                    </span>
+                  </span>
+                </label>
               </div>
+            ) : (
+              <p className="text-xs text-[#5C5852] bg-[#DDE2D5] border border-[#C6CEBC] px-3 py-2">
+                12 × 12 cm cloth cutting. Automatically added to your Consultancy shortlist (up to {MAX_SWATCHES} swatches per project).
+              </p>
             )}
           </div>
 
           <label className="block">
-            <span className="block text-xs text-[#555555] mb-1">
-              Requirement note (optional)
+            <span className="block text-xs text-[#5C5852] mb-1">
+              Note (optional)
             </span>
             <input
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g., Bay window curtains, 3-seater sofa, accent cushion..."
-              className="w-full bg-[#FAFAFA] border border-[#EAEAEA] px-3 py-2 text-sm text-[#111111]"
+              className="w-full bg-[#F7F2EA] border border-[#D9D1C4] px-3 py-2 text-sm text-[#2B2B2B]"
             />
           </label>
         </div>
 
-        <div className="px-6 py-4 border-t border-[#EAEAEA] bg-[#FAFAFA] flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-t border-[#D9D1C4] bg-[#F7F2EA] flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="text-xs text-[#555555] hover:text-[#111111] cursor-pointer"
+            className="text-xs text-[#5C5852] hover:text-[#2B2B2B] cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleConfirm}
-            className="bg-[#000000] hover:bg-[#111111] text-white px-5 py-2.5 text-xs font-medium cursor-pointer"
+            className="bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] px-5 py-2.5 text-xs font-medium cursor-pointer transition-colors"
           >
-            {mode === 'swatch'
-              ? 'Add Free Swatch to Room'
-              : `Add ${parsedMetres} m · ${formatINR(parsedMetres * fabric.pricePerMetre)}`}
+            {intent === 'swatch'
+              ? 'Save Swatch First to Room'
+              : `Save Order (${parsedMetres} m · ${formatINR(parsedMetres * fabric.pricePerMetre)})`}
           </button>
         </div>
       </div>

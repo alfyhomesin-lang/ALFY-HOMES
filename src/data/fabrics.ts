@@ -1243,7 +1243,7 @@ const BASE_FABRICS: Fabric[] = [
     martindale: 36000,
     stockStatus: 'made-to-order',
     rooms: ['living', 'study', 'bedroom'],
-    careNote: 'Dry clean only; woven to order with 10-day lead time.',
+    careNote: 'Dry clean only; woven to order.',
     description:
       'Substantial double-woven artisanal ikat showcasing earthy geometric step motifs that pair naturally with solid linen sofas.',
     variants: [

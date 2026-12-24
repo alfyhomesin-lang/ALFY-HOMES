@@ -220,6 +220,7 @@ service cloud.firestore {
           'fabricSku', 'variantName', 'fabricPhotoUrl', 'preferredColour',
           'budget', 'requiredQuantity', 'intendedApplication', 'message',
           'finderSummary', 'linkedSwatchId', 'linkedBookingId', 'linkedOrderId',
+          'measurementNeeded', 'swatchDeliveryMethod',
           'status', 'priority', 'assignedStaffUid', 'assignedStaffName',
           'followUpDate', 'quotedAmount', 'quotationNote',
           'swatchCourierRef', 'swatchDispatchStatus',
@@ -246,6 +247,8 @@ service cloud.firestore {
         validOptionalStr(data, 'linkedSwatchId', 100) &&
         validOptionalStr(data, 'linkedBookingId', 100) &&
         validOptionalStr(data, 'linkedOrderId', 100) &&
+        (!('measurementNeeded' in data) || data.measurementNeeded is bool) &&
+        (!('swatchDeliveryMethod' in data) || data.swatchDeliveryMethod in ['bring-to-visit', 'deliver']) &&
         validOptionalStr(data, 'clientSubmitId', 100) &&
         validOptionalStr(data, 'assignedStaffUid', 128) &&
         validOptionalStr(data, 'assignedStaffName', 120) &&
@@ -283,7 +286,8 @@ service cloud.firestore {
           'assignedStaffUid', 'assignedStaffName', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'reference', 'linkedRequestId', 'customerName', 'phone', 'email',
+          'reference', 'linkedRequestId', 'linkedBookingId', 'swatchDeliveryMethod',
+          'customerName', 'phone', 'email',
           'address', 'items', 'totalConsideredMetres', 'swatchCount',
           'notes', 'paymentStatus', 'status', 'courierRef', 'trackingInfo',
           'assignedStaffUid', 'assignedStaffName', 'staffNote',
@@ -291,6 +295,8 @@ service cloud.firestore {
         ]) &&
         validStr(data.reference, 4, 40) &&
         validOptionalStr(data, 'linkedRequestId', 128) &&
+        validOptionalStr(data, 'linkedBookingId', 128) &&
+        (!('swatchDeliveryMethod' in data) || data.swatchDeliveryMethod in ['bring-to-visit', 'deliver']) &&
         validStr(data.customerName, 2, 120) &&
         validStr(data.phone, 8, 25) &&
         validOptionalStr(data, 'email', 160) &&
@@ -436,13 +442,15 @@ service cloud.firestore {
           'assignedStaffUid', 'assignedStaffName', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'orderCode', 'linkedRequestId', 'customerUid', 'customerName',
+          'orderCode', 'linkedRequestId', 'linkedBookingId', 'customerUid', 'customerName',
           'phone', 'email', 'deliveryAddress', 'pinCode', 'preferredContactMethod',
-          'roomsSummary', 'items', 'subtotal', 'notes', 'status',
+          'roomsSummary', 'items', 'subtotal', 'measurementNeeded', 'measurementsCompleted',
+          'notes', 'status',
           'assignedStaffUid', 'assignedStaffName', 'createdAt', 'updatedAt'
         ]) &&
         validStr(data.orderCode, 4, 40) &&
         validStr(data.linkedRequestId, 2, 128) &&
+        validOptionalStr(data, 'linkedBookingId', 128) &&
         data.customerUid is string &&
         data.customerUid.size() <= 128 &&
         validStr(data.customerName, 2, 120) &&
@@ -462,6 +470,8 @@ service cloud.firestore {
         data.items[0] is map &&
         data.subtotal is number &&
         data.subtotal >= 0 &&
+        (!('measurementNeeded' in data) || data.measurementNeeded is bool) &&
+        (!('measurementsCompleted' in data) || data.measurementsCompleted is bool) &&
         validOptionalStr(data, 'notes', 1500) &&
         validOptionalStr(data, 'assignedStaffUid', 128) &&
         validOptionalStr(data, 'assignedStaffName', 120) &&
@@ -492,6 +502,22 @@ service cloud.firestore {
         validStr(data.targetId, 1, 128) &&
         validStr(data.details, 1, 1000) &&
         data.createdAt == request.time;
+    }
+
+    function isValidFabricPhoto(data) {
+      return data.keys().hasAll(['url', 'sortOrder', 'isMain', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'url', 'sortOrder', 'isMain', 'variantId', 'isIllustrative',
+          'caption', 'createdAt', 'updatedAt'
+        ]) &&
+        validStr(data.url, 5, 350000) &&
+        data.sortOrder is number &&
+        data.sortOrder >= 0 &&
+        data.sortOrder <= 20 &&
+        data.isMain is bool &&
+        validOptionalStr(data, 'variantId', 128) &&
+        (!('isIllustrative' in data) || data.isIllustrative is bool) &&
+        validOptionalStr(data, 'caption', 160);
     }
 
     // =========================================================================
@@ -856,6 +882,7 @@ service cloud.firestore {
         incoming().status == 'Placed' &&
         incoming().assignedStaffUid == '' &&
         incoming().assignedStaffName == '' &&
+        (!('measurementsCompleted' in incoming()) || incoming().measurementsCompleted == false) &&
         incoming().customerUid == (isAuthenticated() ? request.auth.uid : '') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
@@ -869,8 +896,13 @@ service cloud.firestore {
           (
             (isAdmin() || isActiveStaff()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'assignedStaffUid', 'assignedStaffName', 'updatedAt'
-            ])
+              'status', 'measurementsCompleted', 'assignedStaffUid', 'assignedStaffName', 'updatedAt'
+            ]) &&
+            (
+              !(incoming().status in ['In Preparation', 'Dispatched', 'Delivered']) ||
+              !existing().get('measurementNeeded', false) ||
+              incoming().get('measurementsCompleted', false)
+            )
           ) ||
           (
             isAuthenticated() &&
@@ -916,6 +948,28 @@ service cloud.firestore {
       allow get: if isValidId(fabricId);
       allow list: if request.query.limit != null && request.query.limit <= 300;
       allow create, update, delete: if isValidId(fabricId) && canUpdateCatalogue();
+
+      match /photos/{photoId} {
+        allow get: if isValidId(fabricId) && isValidId(photoId);
+        allow list: if request.query.limit != null && request.query.limit <= 12;
+        allow create: if isValidId(fabricId) &&
+          isValidId(photoId) &&
+          isValidFabricPhoto(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canUpdateCatalogue();
+        allow update: if isValidId(fabricId) &&
+          isValidId(photoId) &&
+          isValidFabricPhoto(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'url', 'sortOrder', 'isMain', 'variantId', 'isIllustrative',
+            'caption', 'updatedAt'
+          ]) &&
+          canUpdateCatalogue();
+        allow delete: if isValidId(fabricId) && isValidId(photoId) && canUpdateCatalogue();
+      }
     }
 
     match /taxonomy/{docId} {

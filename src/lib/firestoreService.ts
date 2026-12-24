@@ -1,4 +1,8 @@
 import {
+  DEFAULT_WIDE_CURTAIN_MULTIPLIER,
+  sanitizeWideMultiplier,
+} from './calculator';
+import {
   collection,
   deleteDoc,
   deleteField,
@@ -15,6 +19,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
@@ -42,6 +47,8 @@ import type {
   Fabric,
   FabricOrder,
   FabricOverride,
+  FabricPhoto,
+  CoverObjectItem,
   HeroConfig,
   MeasurementBooking,
   MeasurementServiceType,
@@ -55,12 +62,14 @@ import type {
   StaffInvite,
   StaffMember,
   StaffRole,
+  SwatchDeliveryMethod,
   SwatchPaymentStatus,
   SwatchRequest,
   SwatchRequestItem,
   SwatchStatus,
   TaxonomyConfig,
 } from '../types';
+import { canTransitionOrderStatus } from './selectionRules';
 import { MEDIA_ASSETS } from '../types';
 
 function makeDocId(prefix: string): string {
@@ -167,7 +176,7 @@ export function checkPinCodeServiceability(
       validFormat: true,
       serviceable: false,
       normalized: digits,
-      message: `Free home visits are currently paused for PIN ${digits}. Our team serves ${config.serviceAreaLabel}. You may still contact our showroom for postal swatch assistance.`,
+      message: `Home visits are currently paused for PIN ${digits}. Our team serves ${config.serviceAreaLabel}. You can message us on WhatsApp for assistance.`,
     };
   }
 
@@ -176,7 +185,7 @@ export function checkPinCodeServiceability(
       validFormat: true,
       serviceable: true,
       normalized: digits,
-      message: `PIN ${digits} is eligible for complimentary at-home consultancy.`,
+      message: `PIN ${digits} is in our home visit service area.`,
     };
   }
 
@@ -190,7 +199,7 @@ export function checkPinCodeServiceability(
       validFormat: true,
       serviceable: true,
       normalized: digits,
-      message: `PIN ${digits} is eligible for complimentary at-home consultancy.`,
+      message: `PIN ${digits} is in our home visit service area.`,
     };
   }
 
@@ -198,7 +207,7 @@ export function checkPinCodeServiceability(
     validFormat: true,
     serviceable: false,
     normalized: digits,
-    message: `Free at-home consultations and measurement visits are currently available only in ${config.serviceAreaLabel}. PIN ${digits} is outside our free home-visit service zone.`,
+    message: `Home visits are currently available only in ${config.serviceAreaLabel}. PIN ${digits} is outside this service area.`,
   };
 }
 
@@ -426,6 +435,107 @@ export async function saveFabricOverrideDoc(
   }
 }
 
+export function subscribeFabricPhotos(
+  fabricId: string,
+  onPhotos: (photos: FabricPhoto[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const safeId = fabricId.trim();
+  if (!safeId) {
+    onPhotos([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'fabricOverrides', safeId, 'photos'),
+    orderBy('sortOrder', 'asc'),
+    limit(12)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: FabricPhoto[] = [];
+      snap.forEach((d) => {
+        const data = d.data();
+        if (typeof data.url === 'string' && data.url.trim()) {
+          list.push({
+            id: d.id,
+            url: data.url,
+            sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : list.length,
+            isMain: Boolean(data.isMain),
+            variantId: typeof data.variantId === 'string' && data.variantId ? data.variantId : undefined,
+            isIllustrative: Boolean(data.isIllustrative),
+            caption: typeof data.caption === 'string' && data.caption ? data.caption : undefined,
+            createdAt: data.createdAt ? toIsoString(data.createdAt) : undefined,
+          });
+        }
+      });
+      onPhotos(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else console.warn('Could not load fabric photos:', error);
+    }
+  );
+}
+
+export async function saveFabricPhotoList(
+  fabricId: string,
+  photos: FabricPhoto[],
+  removedPhotoIds: string[],
+  actor: StaffMember
+): Promise<string | undefined> {
+  const safeFabricId = fabricId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120);
+  const trimmed = photos.slice(0, 8);
+  // Ensure exactly one main photo when list is non-empty
+  let mainIdx = trimmed.findIndex((p) => p.isMain);
+  if (trimmed.length > 0 && mainIdx === -1) mainIdx = 0;
+
+  try {
+    const batch = writeBatch(db);
+    for (const delId of removedPhotoIds) {
+      if (delId && !delId.startsWith('legacy-')) {
+        batch.delete(doc(db, 'fabricOverrides', safeFabricId, 'photos', delId));
+      }
+    }
+
+    for (let i = 0; i < trimmed.length; i++) {
+      const p = trimmed[i];
+      const photoId = p.id && !p.id.startsWith('legacy-') && !p.id.startsWith('temp-')
+        ? p.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120)
+        : makeDocId('ph');
+      const ref = doc(db, 'fabricOverrides', safeFabricId, 'photos', photoId);
+      const isExisting = Boolean(p.createdAt);
+      const payload = {
+        url: p.url.slice(0, 349_000),
+        sortOrder: i,
+        isMain: i === mainIdx,
+        variantId: p.variantId ? p.variantId.slice(0, 128) : '',
+        isIllustrative: Boolean(p.isIllustrative),
+        caption: p.caption ? p.caption.trim().slice(0, 160) : '',
+        updatedAt: serverTimestamp(),
+      };
+      if (isExisting) {
+        batch.update(ref, payload);
+      } else {
+        batch.set(ref, { ...payload, createdAt: serverTimestamp() });
+      }
+    }
+
+    await batch.commit();
+    await appendAuditLog(
+      actor,
+      'UPDATE_FABRIC_PHOTOS',
+      'fabricOverrides',
+      safeFabricId,
+      `Saved ${trimmed.length} photo(s) (removed ${removedPhotoIds.length})`
+    );
+    return mainIdx >= 0 ? trimmed[mainIdx]?.url : undefined;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `fabricOverrides/${safeFabricId}/photos`);
+    return undefined;
+  }
+}
+
 export async function saveTaxonomyDoc(taxonomy: TaxonomyConfig, actor: StaffMember): Promise<void> {
   try {
     await setDoc(doc(db, 'taxonomy', 'finder'), taxonomy);
@@ -435,18 +545,135 @@ export async function saveTaxonomyDoc(taxonomy: TaxonomyConfig, actor: StaffMemb
   }
 }
 
+export const DEFAULT_COVER_OBJECTS: CoverObjectItem[] = [
+  {
+    id: 'curtain',
+    label: 'Curtain',
+    craft: 'Hand-Pleated Drapery · Architectural Folds',
+    title: 'Tailored Curtains & Sheers',
+    subtitle: 'Full-length drapery shaped to fit your window',
+    imageUrl: '/brand/curtain.png',
+    fallbackSrc: MEDIA_ASSETS.cutoutCurtainPair,
+  },
+  {
+    id: 'sofa',
+    label: 'Sofa',
+    craft: 'Hand-Tufted Upholstery · Double-Welted Seams',
+    title: 'Signature Sofa Upholstery',
+    subtitle: 'Custom-upholstered finishes tailored for daily living',
+    imageUrl: '/brand/sofa.png',
+    fallbackSrc: MEDIA_ASSETS.cutoutLuxurySofa,
+  },
+  {
+    id: 'chair',
+    label: 'Chair',
+    craft: 'Sculpted Tailoring · Contrast Piping',
+    title: 'Accent & Lounge Seating',
+    subtitle: 'Contoured frames upholstered by hand in fine weaves',
+    imageUrl: '/brand/chair.png',
+    fallbackSrc: MEDIA_ASSETS.cutoutAccentChair,
+  },
+  {
+    id: 'cushions',
+    label: 'Cushions',
+    craft: 'Mitred Corners · Loom-Woven Bolts',
+    title: 'Cushions & Fabric Bolts',
+    subtitle: 'Finished edges & layered textiles cut to the metre',
+    imageUrl: '/brand/cushions.png',
+    fallbackSrc: MEDIA_ASSETS.cutoutCushionsRolls,
+  },
+];
+
 export const DEFAULT_HERO_CONFIG: HeroConfig = {
-  eyebrow: 'THE ALFY HOMES INTRODUCTION',
+  eyebrow: 'ALFY HOMES',
   headline: 'THE ART OF LIVING WITH FABRIC.',
   subheadline:
     'Thoughtfully curated furnishing fabrics for spaces that feel like yours.',
-  primaryCtaLabel: 'EXPLORE COLLECTIONS',
-  secondaryCtaLabel: 'DISCOVER YOUR FABRIC',
-  featuredLabel: 'SIGNATURE ARCHIVE EDITION',
+  primaryCtaLabel: 'BROWSE FABRICS',
+  secondaryCtaLabel: 'FIND FABRIC',
+  featuredLabel: 'FEATURED TEXTILE',
   featuredFabricId: 'colaba-raw-linen',
   featuredCaption: 'Wide-width long-staple Belgian flax woven for architectural drapery.',
-  heroImageUrl: MEDIA_ASSETS.render3dLuxurySofa,
+  heroImageUrl: MEDIA_ASSETS.cutoutLuxurySofa,
+  heroSlideImages: [
+    MEDIA_ASSETS.cutoutLuxurySofa,
+    MEDIA_ASSETS.cutoutSofaEmeraldVelvet,
+    MEDIA_ASSETS.cutoutSofaIvoryLinen,
+    MEDIA_ASSETS.cutoutSofaCognacSuede,
+    MEDIA_ASSETS.cutoutSofaIndigoChenille,
+  ],
+  editorialImages: {
+    curtains: MEDIA_ASSETS.coverPhoto,
+    sheers: MEDIA_ASSETS.sheerArchitecturalDrape,
+    upholstery: MEDIA_ASSETS.editorialGalleryVelvet,
+    'light-upholstery': MEDIA_ASSETS.spaceDining,
+  },
+  coverObjects: DEFAULT_COVER_OBJECTS,
+  wideCurtainMultiplier: DEFAULT_WIDE_CURTAIN_MULTIPLIER,
 };
+
+function sanitizeHeroSlideImages(raw: unknown, fallbackFirst: string): string[] {
+  const defaults = DEFAULT_HERO_CONFIG.heroSlideImages ?? [];
+  const arr = Array.isArray(raw) ? raw : [];
+  return defaults.map((def, idx) => {
+    const candidate = typeof arr[idx] === 'string' ? arr[idx].trim() : '';
+    if (candidate) return candidate;
+    if (idx === 0 && fallbackFirst) return fallbackFirst;
+    return def;
+  });
+}
+
+function sanitizeEditorialImages(raw: unknown): NonNullable<HeroConfig['editorialImages']> {
+  const defaults = DEFAULT_HERO_CONFIG.editorialImages ?? {};
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const read = (key: keyof NonNullable<HeroConfig['editorialImages']>) => {
+    const val = typeof obj[key] === 'string' ? (obj[key] as string).trim() : '';
+    return val || defaults[key] || '';
+  };
+  return {
+    curtains: read('curtains'),
+    sheers: read('sheers'),
+    upholstery: read('upholstery'),
+    'light-upholstery': read('light-upholstery'),
+  };
+}
+
+function sanitizeCoverObjects(raw: unknown): CoverObjectItem[] {
+  // Preserve explicit array (including empty array after deleting all items)
+  if (!Array.isArray(raw)) {
+    return DEFAULT_COVER_OBJECTS;
+  }
+  return raw
+    .slice(0, 12)
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry, idx) => {
+      const id = String(entry.id || `cover-${idx + 1}`).trim().slice(0, 64) || `cover-${idx + 1}`;
+      const label = String(entry.label || entry.title || `Cover ${idx + 1}`).trim().slice(0, 60);
+      const craft = String(entry.craft || '').trim().slice(0, 100);
+      const title = String(entry.title || label).trim().slice(0, 80);
+      const subtitle = String(entry.subtitle || '').trim().slice(0, 160);
+      const imageUrl = String(entry.imageUrl || '').trim();
+      const fallbackSrc =
+        typeof entry.fallbackSrc === 'string' && entry.fallbackSrc.trim()
+          ? entry.fallbackSrc.trim()
+          : undefined;
+      const storagePath =
+        typeof entry.storagePath === 'string' && entry.storagePath.trim().startsWith('storefront/')
+          ? entry.storagePath.trim().slice(0, 220)
+          : undefined;
+      return {
+        id,
+        label,
+        craft,
+        title,
+        subtitle,
+        imageUrl,
+        ...(fallbackSrc ? { fallbackSrc } : {}),
+        ...(storagePath ? { storagePath } : {}),
+      };
+    })
+    .filter((item) => Boolean(item.imageUrl));
+}
 
 export function subscribeHeroConfig(
   onData: (config: HeroConfig) => void
@@ -459,6 +686,7 @@ export function subscribeHeroConfig(
         return;
       }
       const d = snap.data();
+      const firstHeroUrl = String(d.heroImageUrl || DEFAULT_HERO_CONFIG.heroImageUrl);
       onData({
         eyebrow: String(d.eyebrow || DEFAULT_HERO_CONFIG.eyebrow),
         headline: String(d.headline || DEFAULT_HERO_CONFIG.headline),
@@ -468,7 +696,11 @@ export function subscribeHeroConfig(
         featuredLabel: String(d.featuredLabel || DEFAULT_HERO_CONFIG.featuredLabel),
         featuredFabricId: String(d.featuredFabricId || DEFAULT_HERO_CONFIG.featuredFabricId),
         featuredCaption: String(d.featuredCaption || DEFAULT_HERO_CONFIG.featuredCaption),
-        heroImageUrl: String(d.heroImageUrl || DEFAULT_HERO_CONFIG.heroImageUrl),
+        heroImageUrl: firstHeroUrl,
+        heroSlideImages: sanitizeHeroSlideImages(d.heroSlideImages, firstHeroUrl),
+        editorialImages: sanitizeEditorialImages(d.editorialImages),
+        coverObjects: sanitizeCoverObjects(d.coverObjects),
+        wideCurtainMultiplier: sanitizeWideMultiplier(d.wideCurtainMultiplier),
         updatedAt: d.updatedAt ? toIsoString(d.updatedAt) : undefined,
       });
     },
@@ -482,6 +714,12 @@ export async function saveHeroConfig(
   config: Omit<HeroConfig, 'updatedAt'>,
   actor: StaffMember
 ): Promise<void> {
+  const sanitizedSlides = sanitizeHeroSlideImages(
+    config.heroSlideImages,
+    config.heroImageUrl.trim() || DEFAULT_HERO_CONFIG.heroImageUrl
+  );
+  const sanitizedEditorial = sanitizeEditorialImages(config.editorialImages);
+  const sanitizedCover = sanitizeCoverObjects(config.coverObjects);
   const payload = {
     eyebrow: config.eyebrow.trim().slice(0, 120) || DEFAULT_HERO_CONFIG.eyebrow,
     headline: config.headline.trim().slice(0, 140) || DEFAULT_HERO_CONFIG.headline,
@@ -491,7 +729,11 @@ export async function saveHeroConfig(
     featuredLabel: config.featuredLabel.trim().slice(0, 80) || DEFAULT_HERO_CONFIG.featuredLabel,
     featuredFabricId: config.featuredFabricId.trim().slice(0, 120) || DEFAULT_HERO_CONFIG.featuredFabricId,
     featuredCaption: config.featuredCaption.trim().slice(0, 220) || DEFAULT_HERO_CONFIG.featuredCaption,
-    heroImageUrl: config.heroImageUrl.trim() || DEFAULT_HERO_CONFIG.heroImageUrl,
+    heroImageUrl: sanitizedSlides[0] || DEFAULT_HERO_CONFIG.heroImageUrl,
+    heroSlideImages: sanitizedSlides,
+    editorialImages: sanitizedEditorial,
+    coverObjects: sanitizedCover,
+    wideCurtainMultiplier: sanitizeWideMultiplier(config.wideCurtainMultiplier),
     updatedAt: serverTimestamp(),
   };
   try {
@@ -501,7 +743,7 @@ export async function saveHeroConfig(
       'UPDATE_HERO_CONFIG',
       'taxonomy',
       'hero_config',
-      `Updated homepage editorial hero: "${payload.headline}"`
+      `Updated storefront hero & cover (${sanitizedCover.length} cover image${sanitizedCover.length === 1 ? '' : 's'})`
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'taxonomy/hero_config');
@@ -744,14 +986,21 @@ export async function submitConsultancyBooking(
     })
   );
 
-  const safeFabrics = input.selectedFabrics.slice(0, 40).map((f) =>
+  const safePhoto = (url?: string): string | undefined => {
+    if (!url) return undefined;
+    const t = url.trim();
+    if (!t || t.startsWith('data:') || t.length > 490) return undefined;
+    return t;
+  };
+
+  const safeFabrics = input.selectedFabrics.slice(0, 10).map((f) =>
     stripUndefined({
       fabricId: f.fabricId.slice(0, 120),
       fabricName: f.fabricName.slice(0, 160),
       fabricSku: clampStr(f.fabricSku, 60),
       variantName: f.variantName.slice(0, 120),
-      room: (f.room || 'Living Room').slice(0, 120),
-      photoUrl: clampStr(f.photoUrl, 500),
+      room: (f.room || 'Home visit').slice(0, 120),
+      photoUrl: safePhoto(f.photoUrl),
       variantHex: clampStr(f.variantHex, 20),
     })
   );
@@ -1000,6 +1249,394 @@ export async function submitFabricOrder(input: SubmitFabricOrderInput): Promise<
   }
 }
 
+export interface SubmitUnifiedSelectionInput {
+  customerName: string;
+  phone: string;
+  email?: string;
+  deliveryAddress: string;
+  pinCode: string;
+  preferredContactMethod: PreferredContactMethod;
+  orderItems: OrderLineItem[];
+  swatchItems: SwatchRequestItem[];
+  swatchDeliveryMethod?: SwatchDeliveryMethod;
+  notes?: string;
+  bookConsultancy: boolean;
+  preferredDate?: string;
+  timeSlot?: string;
+  rooms?: ConsultancyRoomSpec[];
+  visitFabrics?: ConsultancySwatchSelection[];
+  measurementServiceType?: MeasurementServiceType;
+  slotCapacity?: number;
+}
+
+export async function submitUnifiedSelectionRequest(
+  input: SubmitUnifiedSelectionInput
+): Promise<{
+  requestId: string;
+  requestCode: string;
+  orderId?: string;
+  orderCode?: string;
+  swatchId?: string;
+  swatchReference?: string;
+  bookingId?: string;
+  bookingCode?: string;
+  roomsSummary: OrderRoomGroup[];
+  orderSubtotal: number;
+  measurementNeeded: boolean;
+}> {
+  const requestId = makeDocId('req');
+  const requestCode = generateReference('REQ');
+  const customerUid = auth.currentUser?.uid ?? '';
+
+  const hasOrders = input.orderItems.length > 0;
+  const hasSwatches = input.swatchItems.length > 0;
+  const hasVisit = Boolean(input.bookConsultancy && input.preferredDate && input.timeSlot);
+
+  const orderId = hasOrders ? makeDocId('ord') : undefined;
+  const orderCode = hasOrders ? generateReference('ORD') : undefined;
+  const swatchId = hasSwatches ? makeDocId('sw') : undefined;
+  const swatchReference = hasSwatches ? generateReference('SW') : undefined;
+  const bookingId = hasVisit ? makeDocId('con') : undefined;
+  const bookingCode = hasVisit ? generateReference('CON') : undefined;
+
+  const safeOrderItems: OrderLineItem[] = input.orderItems.slice(0, 60).map((it) => ({
+    fabricId: it.fabricId.slice(0, 120),
+    fabricName: it.fabricName.slice(0, 160),
+    fabricSku: clampStr(it.fabricSku, 60),
+    variantId: it.variantId.slice(0, 120),
+    variantName: it.variantName.slice(0, 120),
+    mode: it.mode,
+    category: it.category,
+    measurementNeeded: Boolean(it.measurementNeeded),
+    metres: Math.max(1, Number(it.metres) || 1),
+    pricePerMetre: Math.max(0, Number(it.pricePerMetre) || 0),
+    room: (it.room || 'Select Later').slice(0, 120),
+    note: clampStr(it.note, 300),
+  }));
+
+  const anyOrderNeedsMeasurement = safeOrderItems.some((it) => Boolean(it.measurementNeeded));
+
+  const groupMap = new Map<string, OrderRoomGroup>();
+  let orderSubtotal = 0;
+  for (const item of safeOrderItems) {
+    const lineCost = item.metres * item.pricePerMetre;
+    orderSubtotal += lineCost;
+    const grp = groupMap.get(item.room) ?? {
+      roomName: item.room,
+      roomSubtotal: 0,
+      items: [],
+    };
+    grp.roomSubtotal += lineCost;
+    grp.items.push({
+      fabricId: item.fabricId,
+      fabricName: item.fabricName,
+      fabricSku: item.fabricSku,
+      variantName: item.variantName,
+      mode: item.mode,
+      category: item.category,
+      measurementNeeded: item.measurementNeeded,
+      metres: item.metres,
+      pricePerMetre: item.pricePerMetre,
+      note: item.note,
+    });
+    groupMap.set(item.room, grp);
+  }
+  const roomsSummary = Array.from(groupMap.values()).slice(0, 25);
+
+  const safeSwatchItems = input.swatchItems.slice(0, 5).map((item) => ({
+    fabricId: item.fabricId.slice(0, 120),
+    fabricName: item.fabricName.slice(0, 160),
+    variantName: item.variantName.slice(0, 120),
+    consideredMetres: Number(item.consideredMetres) || 0,
+    room: (item.room || 'General').slice(0, 120),
+  }));
+
+  const resolvedSwatchDelivery: SwatchDeliveryMethod | undefined = hasSwatches
+    ? hasVisit
+      ? (input.swatchDeliveryMethod ?? 'bring-to-visit')
+      : 'deliver'
+    : undefined;
+
+  const cleanPin = input.pinCode.replace(/\D/g, '').slice(0, 6);
+  const fullAddress = `${input.deliveryAddress.trim()} — PIN ${cleanPin}`.slice(0, 500);
+
+  const safePhoto = (url?: string): string | undefined => {
+    if (!url) return undefined;
+    const t = url.trim();
+    if (!t || t.startsWith('data:') || t.length > 490) return undefined;
+    return t;
+  };
+
+  const orderPayload = orderId && orderCode
+    ? stripUndefined({
+        orderCode,
+        linkedRequestId: requestId,
+        linkedBookingId: bookingId,
+        customerUid,
+        customerName: input.customerName.trim().slice(0, 120),
+        phone: input.phone.trim().slice(0, 25),
+        email: clampStr(input.email, 160),
+        deliveryAddress: input.deliveryAddress.trim().slice(0, 500),
+        pinCode: cleanPin,
+        preferredContactMethod: input.preferredContactMethod,
+        roomsSummary: roomsSummary.map((g) => ({
+          roomName: g.roomName,
+          roomSubtotal: g.roomSubtotal,
+          items: g.items.map((gi) => stripUndefined({ ...gi })),
+        })),
+        items: safeOrderItems.map((it) => stripUndefined({ ...it })),
+        subtotal: orderSubtotal,
+        measurementNeeded: anyOrderNeedsMeasurement,
+        measurementsCompleted: false,
+        notes: clampStr(input.notes, 1500),
+        status: 'Placed' as OrderStatus,
+        assignedStaffUid: '',
+        assignedStaffName: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    : undefined;
+
+  const swatchPayload = swatchId && swatchReference
+    ? stripUndefined({
+        reference: swatchReference,
+        linkedRequestId: requestId,
+        linkedBookingId: bookingId,
+        swatchDeliveryMethod: resolvedSwatchDelivery,
+        customerName: input.customerName.trim().slice(0, 120),
+        phone: input.phone.trim().slice(0, 25),
+        email: clampStr(input.email, 160),
+        address: fullAddress,
+        items: safeSwatchItems,
+        totalConsideredMetres: safeOrderItems.reduce((s, it) => s + it.metres, 0),
+        swatchCount: safeSwatchItems.length,
+        notes: clampStr(
+          `${resolvedSwatchDelivery === 'bring-to-visit' ? 'Bring swatches to consultancy visit.' : 'Deliver swatches separately.'}${input.notes ? ` ${input.notes}` : ''}`,
+          1500
+        ),
+        paymentStatus: 'Pending' as const,
+        status: 'New' as const,
+        assignedStaffUid: '',
+        assignedStaffName: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    : undefined;
+
+  const slotId = hasVisit ? makeSlotId(input.preferredDate!, input.timeSlot!) : undefined;
+  const defaultCap = Math.max(1, Math.min(20, input.slotCapacity ?? 2));
+  const safeRooms = (input.rooms ?? []).slice(0, 20).map((r) =>
+    stripUndefined({
+      id: r.id.slice(0, 40),
+      roomName: r.roomName.trim().slice(0, 120) || 'Living Room',
+      serviceNeeded: r.serviceNeeded.trim().slice(0, 120) || 'Consultancy',
+      details: r.details.trim().slice(0, 400),
+      swatchFabricIds: r.swatchFabricIds?.slice(0, 25),
+    })
+  );
+  const safeVisitFabrics = (input.visitFabrics ?? []).slice(0, 10).map((f) =>
+    stripUndefined({
+      fabricId: f.fabricId.slice(0, 120),
+      fabricName: f.fabricName.slice(0, 160),
+      fabricSku: clampStr(f.fabricSku, 60),
+      variantName: f.variantName.slice(0, 120),
+      room: (f.room || 'Home visit').slice(0, 120),
+      photoUrl: safePhoto(f.photoUrl),
+      variantHex: clampStr(f.variantHex, 20),
+    })
+  );
+
+  const visitPayload = bookingId && bookingCode && slotId
+    ? stripUndefined({
+        bookingCode,
+        linkedRequestId: requestId,
+        customerUid,
+        serviceType: (hasSwatches ? 'combined' : 'measurement') as ConsultancyServiceType,
+        customerName: input.customerName.trim().slice(0, 120),
+        phone: input.phone.trim().slice(0, 25),
+        email: clampStr(input.email, 160),
+        address: input.deliveryAddress.trim().slice(0, 500),
+        pinCode: cleanPin,
+        preferredDate: input.preferredDate!.slice(0, 30),
+        timeSlot: input.timeSlot!.slice(0, 60),
+        slotId,
+        rooms: safeRooms.length > 0
+          ? safeRooms
+          : [{
+              id: 'visit-general',
+              roomName: 'Project review',
+              serviceNeeded: 'Consultancy & swatches',
+              details: 'Home visit requested with fabric selection',
+            }],
+        selectedFabrics: safeVisitFabrics,
+        measurementServiceType: clampStr(input.measurementServiceType, 100),
+        notes: clampStr(
+          `${resolvedSwatchDelivery === 'bring-to-visit' ? `Bring ${safeSwatchItems.length} swatch(es) to visit.` : ''}${orderCode ? ` Linked order ${orderCode}.` : ''}${input.notes ? ` ${input.notes}` : ''}`.trim(),
+          2000
+        ),
+        assignedStaffUid: '',
+        assignedStaffName: '',
+        status: 'New' as const,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    : undefined;
+
+  const category: CustomerRequestCategory = hasOrders
+    ? 'Order placed'
+    : hasVisit
+      ? hasSwatches
+        ? 'Combined Consultation'
+        : 'Measurement Visit'
+      : 'Swatch request';
+
+  const summaryParts: string[] = [];
+  if (orderCode) {
+    summaryParts.push(
+      `Order ${orderCode}: ${safeOrderItems.length} item(s), Est. ₹${orderSubtotal.toLocaleString('en-IN')}${anyOrderNeedsMeasurement ? ' (MEASUREMENT NEEDED)' : ''}`
+    );
+  }
+  if (swatchReference) {
+    summaryParts.push(
+      `Swatches ${swatchReference}: ${safeSwatchItems.length} cutting(s) (${resolvedSwatchDelivery === 'bring-to-visit' ? 'bring to visit' : 'deliver separately'})`
+    );
+  }
+  if (bookingCode) {
+    summaryParts.push(`Consultancy ${bookingCode}: ${input.preferredDate} · ${input.timeSlot}`);
+  }
+  if (input.notes?.trim()) {
+    summaryParts.push(`Notes: ${input.notes.trim()}`);
+  }
+
+  const primaryName = safeOrderItems[0]?.fabricName ?? safeSwatchItems[0]?.fabricName;
+  const primaryId = safeOrderItems[0]?.fabricId ?? safeSwatchItems[0]?.fabricId;
+  const totalCount = safeOrderItems.length + safeSwatchItems.length;
+
+  const reqPayload = stripUndefined({
+    requestCode,
+    category,
+    customerName: input.customerName.trim().slice(0, 120),
+    phone: input.phone.trim().slice(0, 25),
+    email: clampStr(input.email, 160),
+    deliveryAddress: fullAddress,
+    preferredContactMethod: input.preferredContactMethod,
+    fabricId: primaryId,
+    fabricName: clampStr(
+      totalCount > 1 && primaryName ? `${primaryName} + ${totalCount - 1} more` : primaryName,
+      160
+    ),
+    requiredQuantity: clampStr(
+      [
+        hasOrders ? `${safeOrderItems.length} order` : '',
+        hasSwatches ? `${safeSwatchItems.length} swatch` : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      100
+    ),
+    intendedApplication: clampStr(
+      hasOrders && hasSwatches && hasVisit
+        ? 'Order + Swatches + Visit'
+        : hasOrders && hasSwatches
+          ? 'Order + Swatches'
+          : hasOrders && hasVisit
+            ? 'Order + Visit'
+            : hasSwatches && hasVisit
+              ? 'Swatches + Visit'
+              : category,
+      160
+    ),
+    message: clampStr(summaryParts.join('\n'), 2500),
+    finderSummary: sanitizeFinderSummary({
+      ...(hasOrders ? { 'Order items': `${safeOrderItems.length} (${roomsSummary.map((r) => r.roomName).join(', ')})` } : {}),
+      ...(hasSwatches ? { 'Swatches': `${safeSwatchItems.length} (${resolvedSwatchDelivery === 'bring-to-visit' ? 'bring to visit' : 'deliver'})` } : {}),
+      ...(anyOrderNeedsMeasurement ? { 'Measurement hold': 'Waiting for measurements' } : {}),
+      ...(hasVisit ? { 'Visit slot': `${input.preferredDate} · ${input.timeSlot}` } : {}),
+    }),
+    linkedOrderId: orderId,
+    linkedSwatchId: swatchId,
+    linkedBookingId: bookingId,
+    measurementNeeded: anyOrderNeedsMeasurement,
+    swatchDeliveryMethod: resolvedSwatchDelivery,
+    status: 'New',
+    priority: 'Normal',
+    assignedStaffUid: '',
+    assignedStaffName: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    if (hasVisit && slotId && visitPayload) {
+      const slotRef = doc(db, 'bookedSlots', slotId);
+      await runTransaction(db, async (tx) => {
+        const slotSnap = await tx.get(slotRef);
+        if (slotSnap.exists()) {
+          const sData = slotSnap.data();
+          if (sData.blockedByStaff) {
+            throw new Error('This appointment slot has just been marked unavailable. Please select another slot.');
+          }
+          const currentCount = Number(sData.bookedCount || 0);
+          const cap = Number(sData.capacity || defaultCap);
+          if (currentCount >= cap) {
+            throw new Error('This time slot just filled up. Please choose another available slot.');
+          }
+          tx.update(slotRef, {
+            bookedCount: currentCount + 1,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(slotRef, {
+            date: input.preferredDate!.slice(0, 20),
+            timeSlot: input.timeSlot!.slice(0, 60),
+            bookedCount: 1,
+            capacity: defaultCap,
+            blockedByStaff: false,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        tx.set(doc(db, 'consultancyBookings', bookingId!), visitPayload);
+        if (orderId && orderPayload) {
+          tx.set(doc(db, 'orders', orderId), orderPayload);
+        }
+        if (swatchId && swatchPayload) {
+          tx.set(doc(db, 'swatchRequests', swatchId), swatchPayload);
+        }
+        tx.set(doc(db, 'customerRequests', requestId), reqPayload);
+      });
+    } else {
+      const batch = writeBatch(db);
+      if (orderId && orderPayload) {
+        batch.set(doc(db, 'orders', orderId), orderPayload);
+      }
+      if (swatchId && swatchPayload) {
+        batch.set(doc(db, 'swatchRequests', swatchId), swatchPayload);
+      }
+      batch.set(doc(db, 'customerRequests', requestId), reqPayload);
+      await batch.commit();
+    }
+
+    return {
+      requestId,
+      requestCode,
+      orderId,
+      orderCode,
+      swatchId,
+      swatchReference,
+      bookingId,
+      bookingCode,
+      roomsSummary,
+      orderSubtotal,
+      measurementNeeded: anyOrderNeedsMeasurement,
+    };
+  } catch (error) {
+    if (error instanceof Error && (error.message.includes('filled up') || error.message.includes('unavailable'))) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.CREATE, `customerRequests/${requestId}`);
+  }
+}
+
 export interface SubmitBookingInput {
   customerName: string;
   phone: string;
@@ -1193,6 +1830,7 @@ function mapOrderDoc(id: string, d: Record<string, unknown>): FabricOrder {
     id,
     orderCode: String(d.orderCode || id),
     linkedRequestId: String(d.linkedRequestId || ''),
+    linkedBookingId: typeof d.linkedBookingId === 'string' ? d.linkedBookingId : undefined,
     customerUid: String(d.customerUid || ''),
     customerName: String(d.customerName || ''),
     phone: String(d.phone || ''),
@@ -1203,6 +1841,8 @@ function mapOrderDoc(id: string, d: Record<string, unknown>): FabricOrder {
     roomsSummary: Array.isArray(d.roomsSummary) ? (d.roomsSummary as OrderRoomGroup[]) : [],
     items: Array.isArray(d.items) ? (d.items as OrderLineItem[]) : [],
     subtotal: Number(d.subtotal || 0),
+    measurementNeeded: Boolean(d.measurementNeeded),
+    measurementsCompleted: Boolean(d.measurementsCompleted),
     notes: typeof d.notes === 'string' ? d.notes : undefined,
     status: (d.status as OrderStatus) || 'Placed',
     assignedStaffUid: String(d.assignedStaffUid || ''),
@@ -1476,6 +2116,11 @@ function mapRequestDoc(id: string, data: Record<string, unknown>): CustomerReque
     linkedSwatchId: typeof data.linkedSwatchId === 'string' ? data.linkedSwatchId : undefined,
     linkedBookingId: typeof data.linkedBookingId === 'string' ? data.linkedBookingId : undefined,
     linkedOrderId: typeof data.linkedOrderId === 'string' ? data.linkedOrderId : undefined,
+    measurementNeeded: typeof data.measurementNeeded === 'boolean' ? data.measurementNeeded : undefined,
+    swatchDeliveryMethod:
+      data.swatchDeliveryMethod === 'bring-to-visit' || data.swatchDeliveryMethod === 'deliver'
+        ? data.swatchDeliveryMethod
+        : undefined,
     status: (data.status as CustomerRequestStatus) || 'New',
     priority: (data.priority as RequestPriority) || 'Normal',
     assignedStaffUid: typeof data.assignedStaffUid === 'string' ? data.assignedStaffUid : '',
@@ -1812,13 +2457,35 @@ export async function updateFabricOrder(
   order: FabricOrder,
   patch: {
     status?: OrderStatus;
+    measurementsCompleted?: boolean;
     assignedStaffUid?: string;
     assignedStaffName?: string;
   },
   actor: StaffMember
 ): Promise<void> {
+  const nextMeasurementsCompleted =
+    patch.measurementsCompleted !== undefined
+      ? patch.measurementsCompleted
+      : Boolean(order.measurementsCompleted);
+  const nextStatus = patch.status ?? order.status;
+
+  if (
+    !canTransitionOrderStatus(
+      {
+        measurementNeeded: order.measurementNeeded,
+        measurementsCompleted: nextMeasurementsCompleted,
+      },
+      nextStatus
+    )
+  ) {
+    throw new Error(
+      `Order ${order.orderCode} is marked "Measurement needed". Record measurements first before moving it to ${nextStatus}.`
+    );
+  }
+
   const payload = stripUndefined({
     status: patch.status,
+    measurementsCompleted: patch.measurementsCompleted,
     assignedStaffUid: patch.assignedStaffUid,
     assignedStaffName: patch.assignedStaffName,
     updatedAt: serverTimestamp(),
@@ -1830,7 +2497,7 @@ export async function updateFabricOrder(
       'UPDATE_FABRIC_ORDER',
       'orders',
       order.id,
-      `${order.orderCode} status updated to ${patch.status ?? order.status}`
+      `${order.orderCode} updated (status=${nextStatus}${patch.measurementsCompleted !== undefined ? `, measurementsCompleted=${patch.measurementsCompleted}` : ''})`
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
@@ -1863,6 +2530,11 @@ export function subscribeSwatchRequests(
           id: d.id,
           reference: String(data.reference || d.id),
           linkedRequestId: typeof data.linkedRequestId === 'string' ? data.linkedRequestId : undefined,
+          linkedBookingId: typeof data.linkedBookingId === 'string' ? data.linkedBookingId : undefined,
+          swatchDeliveryMethod:
+            data.swatchDeliveryMethod === 'bring-to-visit' || data.swatchDeliveryMethod === 'deliver'
+              ? data.swatchDeliveryMethod
+              : undefined,
           customerName: String(data.customerName || ''),
           phone: String(data.phone || ''),
           email: typeof data.email === 'string' ? data.email : undefined,

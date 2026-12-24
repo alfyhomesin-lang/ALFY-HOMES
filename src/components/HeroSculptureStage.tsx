@@ -263,7 +263,7 @@ export function HeroSculptureStage({
       className="w-full flex flex-col"
     >
       {/* Main 3D / Photorealistic Studio Render Stage Frame */}
-      <div className="relative w-full aspect-[4/3.6] sm:aspect-[16/11] lg:aspect-[16/11.5] border border-[#D6D6D3] bg-[#F6F5F2] overflow-hidden">
+      <div className="relative w-full aspect-[4/3.6] sm:aspect-[16/11] lg:aspect-[16/11.5] border border-[#D9D1C4] bg-[#F7F2EA] overflow-hidden">
         <img
           src={fallback.src}
           alt={fallback.alt}
@@ -282,8 +282,8 @@ export function HeroSculptureStage({
         )}
 
         {/* Solid Architectural Corner Plates */}
-        <div className="pointer-events-none absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-[0.16em] text-[#525252]">
-          <span className="bg-[#FFFFFF] border border-[#D6D6D3] px-2.5 py-1 inline-flex items-center gap-1.5">
+        <div className="pointer-events-none absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-[0.16em] text-[#5C5852]">
+          <span className="bg-[#FBF8F3] border border-[#D9D1C4] px-2.5 py-1 inline-flex items-center gap-1.5">
             {autoRotating && !reducedMotion && (
               <RotateCw className="w-3 h-3 animate-spin" style={{ animationDuration: '6s' }} />
             )}
@@ -296,7 +296,7 @@ export function HeroSculptureStage({
 
           <div className="pointer-events-auto flex items-center gap-2">
             {use3D && sceneReady && (
-              <span className="pointer-events-none hidden sm:inline-flex items-center gap-1.5 bg-[#FFFFFF] border border-[#D6D6D3] px-2.5 py-1">
+              <span className="pointer-events-none hidden sm:inline-flex items-center gap-1.5 bg-[#FBF8F3] border border-[#D9D1C4] px-2.5 py-1">
                 <MoveHorizontal className="w-3 h-3" />
                 <span>DRAG TO INSPECT</span>
               </span>
@@ -305,7 +305,7 @@ export function HeroSculptureStage({
               type="button"
               onClick={() => setAutoRotating((prev) => !prev)}
               aria-pressed={autoRotating}
-              className="inline-flex items-center gap-1.5 bg-[#FFFFFF] hover:bg-[#111111] hover:text-[#FFFFFF] border border-[#D6D6D3] hover:border-[#111111] px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 bg-[#FBF8F3] hover:bg-[#2B2B2B] hover:text-[#FFFFFF] border border-[#D9D1C4] hover:border-[#2B2B2B] px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap"
             >
               {autoRotating ? (
                 <>
@@ -324,9 +324,9 @@ export function HeroSculptureStage({
       </div>
 
       {/* Row 1: Silhouette Switcher (Sofa / Curtains / Lounge Chair / Accent Chair / Cushions & Bolts) */}
-      <div className="border-x border-b border-[#D6D6D3] bg-[#F6F5F2] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="border-x border-b border-[#D9D1C4] bg-[#F7F2EA] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#66635E] mr-2">
+          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#5C5852] mr-2">
             3D Form:
           </span>
           {HERO_FURNITURE_OPTIONS.map((piece) => {
@@ -339,8 +339,8 @@ export function HeroSculptureStage({
                 aria-pressed={active}
                 className={`px-3 py-1 text-[10.5px] font-mono uppercase tracking-[0.08em] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#111111] text-[#FFFFFF] border-[#111111]'
-                    : 'bg-[#FFFFFF] text-[#111111] border-[#D6D6D3] hover:border-[#111111]'
+                    ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
+                    : 'bg-[#FBF8F3] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
                 }`}
               >
                 {piece.label}
@@ -348,15 +348,15 @@ export function HeroSculptureStage({
             );
           })}
         </div>
-        <span className="hidden sm:inline text-[10px] font-mono uppercase tracking-[0.12em] text-[#66635E]">
+        <span className="hidden sm:inline text-[10px] font-mono uppercase tracking-[0.12em] text-[#5C5852]">
           {currentPiece.caption}
         </span>
       </div>
 
       {/* Row 2: Two-Tone Color Combinations Bar (10 Curated Pairings) */}
-      <div className="border-x border-b border-[#D6D6D3] bg-[#FFFFFF] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="border-x border-b border-[#D9D1C4] bg-[#FBF8F3] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#66635E] mr-2">
+          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#5C5852] mr-2">
             Color Pairing:
           </span>
           {HERO_COLOR_COMBINATIONS.map((combo) => {
@@ -369,8 +369,8 @@ export function HeroSculptureStage({
                 aria-pressed={active}
                 className={`inline-flex items-center gap-2 px-2.5 py-1.5 text-[10.5px] font-mono uppercase tracking-[0.06em] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#111111] text-[#FFFFFF] border-[#111111]'
-                    : 'bg-[#FFFFFF] text-[#111111] border-[#D6D6D3] hover:border-[#111111]'
+                    ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
+                    : 'bg-[#FBF8F3] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
                 }`}
               >
                 <span className="inline-flex shrink-0 border border-black/25" aria-hidden="true">
@@ -391,9 +391,9 @@ export function HeroSculptureStage({
       </div>
 
       {/* Row 3: Weave Texture Selector Bar (6 Materials) */}
-      <div className="border-x border-b border-[#D6D6D3] bg-[#F6F5F2] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="border-x border-b border-[#D9D1C4] bg-[#F7F2EA] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#66635E] mr-2">
+          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#5C5852] mr-2">
             Weave:
           </span>
           {HERO_FABRIC_PRESETS.map((preset) => {
@@ -406,8 +406,8 @@ export function HeroSculptureStage({
                 aria-pressed={active}
                 className={`px-3 py-1 text-[10.5px] font-mono uppercase tracking-[0.08em] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#111111] text-[#FFFFFF] border-[#111111]'
-                    : 'bg-[#FFFFFF] text-[#111111] border-[#D6D6D3] hover:border-[#111111]'
+                    ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
+                    : 'bg-[#FBF8F3] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
                 }`}
               >
                 {preset.label}
@@ -416,13 +416,13 @@ export function HeroSculptureStage({
           })}
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-3 text-[10.5px] font-mono uppercase tracking-[0.1em] text-[#66635E]">
+        <div className="flex items-center justify-between sm:justify-end gap-3 text-[10.5px] font-mono uppercase tracking-[0.1em] text-[#5C5852]">
           <span className="hidden xl:inline">{currentPreset.spec}</span>
           {onBrowseMaterial && (
             <button
               type="button"
               onClick={() => onBrowseMaterial({ material: activeSwatch })}
-              className="inline-flex items-center gap-1 text-[#111111] hover:underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 text-[#2B2B2B] hover:underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Browse {currentPreset.label}</span>
               <ArrowUpRight className="w-3.5 h-3.5" />

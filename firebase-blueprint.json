@@ -299,6 +299,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorUid", "actorName", "actorRole", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "FabricPhoto": {
+      "title": "FabricPhoto",
+      "description": "Individual fabric gallery photo stored in a subcollection to avoid the 1 MB parent document limit (up to 8 per fabric).",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string" },
+        "sortOrder": { "type": "number" },
+        "isMain": { "type": "boolean" },
+        "variantId": { "type": "string" },
+        "isIllustrative": { "type": "boolean" },
+        "caption": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["url", "sortOrder", "isMain", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -357,6 +373,10 @@
     "/fabricOverrides/{fabricId}": {
       "schema": { "type": "object" },
       "description": "Admin overrides for pricing, roll stock, and Fabric Finder classification attributes."
+    },
+    "/fabricOverrides/{fabricId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/FabricPhoto" },
+      "description": "Publicly readable multi-photo gallery entries (up to 8 per fabric) editable only by staff with catalogue permission."
     },
     "/taxonomy/{docId}": {
       "schema": { "type": "object" },

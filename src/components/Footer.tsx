@@ -48,13 +48,13 @@ export function Footer({
   return (
     <footer
       data-editorial-dark="true"
-      className={`border-t border-[#262626] bg-[#111111] text-[#FFFFFF] pb-20 lg:pb-12 ${
+      className={`border-t border-[#B08D57]/60 bg-[#2B2B2B] text-[#F7F2EA] pb-20 lg:pb-12 ${
         flushTop ? 'mt-0' : 'mt-16'
       }`}
     >
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-14 md:py-20">
         {/* Top Architectural Band: Brand Statement & Working Newsletter */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-14 border-b border-white/15">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-14 border-b border-[#F7F2EA]/15">
           <div className="lg:col-span-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-6">
               <BrandLogo
@@ -64,29 +64,29 @@ export function Footer({
                 className="h-24 sm:h-28 w-auto shrink-0 self-start"
               />
               <div>
-                <p className="text-[11px] font-mono tracking-[0.22em] uppercase text-[#A7957E]">
-                  BRING STORE AT YOUR HOME.
+                <p className="text-[11px] font-mono tracking-[0.22em] uppercase text-[#DDE2D5] pb-1 border-b border-[#B08D57]/60 inline-block">
+                  CURATED FURNISHING TEXTILES
                 </p>
-                <p className="font-editorial-serif italic text-base sm:text-lg text-white/80 max-w-md leading-relaxed mt-2">
-                  Specialised furnishing fabrics for considered interiors — delivered with complimentary home swatches and measured precision.
+                <p className="font-editorial-serif italic text-base sm:text-lg text-[#F7F2EA]/85 max-w-md leading-relaxed mt-3">
+                  Furnishing fabrics for curtains, sheers, and upholstery — explore finishes, save by room, and order cuttings before committing.
                 </p>
               </div>
             </div>
           </div>
 
           <div className="lg:col-span-6 lg:pl-10 flex flex-col justify-center">
-            <p className="text-[10.5px] font-mono tracking-[0.18em] uppercase text-[#A7957E] mb-2">
-              Studio Dispatch &amp; Seasonal Archive
+            <p className="text-[10.5px] font-mono tracking-[0.18em] uppercase text-[#DDE2D5] mb-2">
+              Seasonal Updates
             </p>
-            <p className="text-sm text-white/80 mb-4 max-w-md">
-              Receive seasonal loom releases, wide-width sheer arrivals, and textile care notes directly from our studio.
+            <p className="text-sm text-[#F7F2EA]/85 mb-4 max-w-md">
+              Receive updates when new weaves, wide-width sheers, and upholstery cloths arrive.
             </p>
 
             {subscribedCode ? (
-              <div className="inline-flex items-center gap-2.5 border border-white/25 bg-white/5 px-4 py-3 text-xs text-white">
-                <Check className="w-4 h-4 text-[#A7957E]" />
+              <div className="inline-flex items-center gap-2.5 border border-[#B08D57]/60 bg-[#F7F2EA]/10 px-4 py-3 text-xs text-[#F7F2EA]">
+                <Check className="w-4 h-4 text-[#DDE2D5]" />
                 <span>
-                  Subscribed to the ALFY HOMES Studio Journal · Ref{' '}
+                  Subscribed to ALFY HOMES updates · Ref{' '}
                   <span className="font-mono">{subscribedCode}</span>
                 </span>
               </div>
@@ -103,12 +103,12 @@ export function Footer({
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Enter your email address"
                   aria-label="Newsletter email address"
-                  className="flex-1 bg-transparent border border-white/30 px-4 py-3 text-xs text-white placeholder:text-white/45 outline-none focus:border-white"
+                  className="flex-1 bg-[#F7F2EA]/10 border border-[#F7F2EA]/30 px-4 py-3 text-xs text-[#F7F2EA] placeholder:text-[#F7F2EA]/55 outline-none focus:border-[#B08D57]"
                 />
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center justify-center gap-2 bg-white text-[#111111] hover:bg-[#F6F5F2] disabled:opacity-50 px-6 py-3 text-[11px] font-semibold tracking-[0.14em] uppercase cursor-pointer shrink-0 transition-colors"
+                  className="inline-flex items-center justify-center gap-2 bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] disabled:opacity-50 px-6 py-3 text-[11px] font-semibold tracking-[0.14em] uppercase cursor-pointer shrink-0 transition-colors"
                 >
                   <span>{submitting ? 'Subscribing...' : 'Subscribe'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -116,115 +116,107 @@ export function Footer({
               </form>
             )}
             {error && (
-              <p className="mt-2 text-xs text-[#E8A59E]" role="alert">
+              <p className="mt-2 text-xs text-[#F2B8B5]" role="alert">
                 {error}
               </p>
             )}
           </div>
         </div>
 
-        {/* 5-Column Architectural Grid */}
+        {/* Clean Architectural Link Columns */}
         <div className="py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-9 text-sm">
-          {/* 1. Brand Identity */}
           <div className="lg:col-span-4 space-y-3">
-            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-white/50">
-              Showroom &amp; Studio
+            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-[#C9C2B6]">
+              ALFY HOMES
             </h3>
-            <p className="text-white/85 leading-relaxed max-w-xs">
-              Kala Ghoda &amp; Lower Parel, Mumbai
-              <br />
-              Mon – Sat · 10:30 am – 7:00 pm
-            </p>
-            <p className="text-xs text-white/55">
-              Complimentary at-home swatch &amp; measurement service across Mumbai, Navi Mumbai &amp; Thane PIN codes.
+            <p className="text-[#F7F2EA]/80 leading-relaxed max-w-xs text-xs">
+              Compare weaves, colours, and finishes online, save options room by room, and request physical swatch cuttings when needed.
             </p>
           </div>
 
-          {/* 2. Navigation */}
           <div className="lg:col-span-2">
-            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-white/50 mb-4">
-              Navigation
+            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-[#C9C2B6] mb-4">
+              Explore
             </h3>
-            <ul className="space-y-2.5 text-white/85">
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('collection')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
-                >
-                  Shop {fabricCount} Fabrics
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('collections')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
-                >
-                  Collections
-                </button>
-              </li>
+            <ul className="space-y-2.5 text-[#F7F2EA]/90">
               <li>
                 <button
                   type="button"
                   onClick={() => onNavigate('finder')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
                 >
-                  Fabric Finder
+                  Find Fabric
                 </button>
               </li>
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigate('for-your-home')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
+                  onClick={() => onNavigate('collection')}
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
                 >
-                  For Your Home
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('calculator')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
-                >
-                  Metre Calculator
-                </button>
-              </li>
-            </ul>
-          </div>
-
-          {/* 3. Customer Support */}
-          <div className="lg:col-span-2">
-            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-white/50 mb-4">
-              Customer Support
-            </h3>
-            <ul className="space-y-2.5 text-white/85">
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('booking')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
-                >
-                  Book Consultancy
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('cart')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
-                >
-                  Room Project Bag
+                  Browse ({fabricCount})
                 </button>
               </li>
               <li>
                 <button
                   type="button"
                   onClick={() => onNavigate('wishlist')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
                 >
-                  Saved Shortlist
+                  My Rooms
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('booking')}
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
+                >
+                  Book consultancy
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('cart')}
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
+                >
+                  Cart
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('calculator')}
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
+                >
+                  Metre Calculator
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('cover')}
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
+                >
+                  3D Opening Cover
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div className="lg:col-span-3">
+            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-[#C9C2B6] mb-4">
+              Customer Help
+            </h3>
+            <ul className="space-y-2.5 text-[#F7F2EA]/90">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('account')}
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
+                >
+                  Account
                 </button>
               </li>
               {onOpenGeneralEnquiry && (
@@ -232,35 +224,17 @@ export function Footer({
                   <button
                     type="button"
                     onClick={onOpenGeneralEnquiry}
-                    className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
+                    className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
                   >
-                    Contact Studio Desk
+                    General Enquiry
                   </button>
                 </li>
               )}
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigate('account')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
-                >
-                  Customer Account
-                </button>
-              </li>
-            </ul>
-          </div>
-
-          {/* 4. Policies */}
-          <div className="lg:col-span-2">
-            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-white/50 mb-4">
-              Policies
-            </h3>
-            <ul className="space-y-2.5 text-white/85">
-              <li>
-                <button
-                  type="button"
                   onClick={() => onNavigate('about')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
                 >
                   About ALFY HOMES
                 </button>
@@ -269,65 +243,35 @@ export function Footer({
                 <button
                   type="button"
                   onClick={() => onNavigate('faqs')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
                 >
                   FAQs &amp; Care
                 </button>
               </li>
+            </ul>
+          </div>
+
+          <div className="lg:col-span-3">
+            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-[#C9C2B6] mb-4">
+              Policies &amp; Access
+            </h3>
+            <ul className="space-y-2.5 text-[#F7F2EA]/90">
               <li>
                 <button
                   type="button"
                   onClick={() => onNavigate('policies')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
                 >
-                  Shipping &amp; Returns
+                  Terms &amp; Policies
                 </button>
               </li>
               <li>
                 <button
                   type="button"
                   onClick={() => onNavigate('staff')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
+                  className="hover:text-[#FFFFFF] hover:underline decoration-[#B08D57] underline-offset-4 cursor-pointer text-left"
                 >
                   Staff Operations
-                </button>
-              </li>
-            </ul>
-          </div>
-
-          {/* 5. Social & Editorial */}
-          <div className="lg:col-span-2">
-            <h3 className="text-[10.5px] font-mono tracking-[0.16em] uppercase text-white/50 mb-4">
-              Connect
-            </h3>
-            <ul className="space-y-2.5 text-white/85">
-              <li>
-                <a
-                  href="https://instagram.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-white hover:underline underline-offset-4"
-                >
-                  Instagram
-                </a>
-              </li>
-              <li>
-                <a
-                  href="https://pinterest.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-white hover:underline underline-offset-4"
-                >
-                  Pinterest
-                </a>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('booking')}
-                  className="hover:text-white hover:underline underline-offset-4 cursor-pointer text-left"
-                >
-                  WhatsApp Concierge
                 </button>
               </li>
             </ul>
@@ -335,10 +279,10 @@ export function Footer({
         </div>
 
         {/* Bottom Legal Line */}
-        <div className="pt-6 border-t border-white/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-white/50">
-          <p>© {new Date().getFullYear()} ALFY HOMES Mumbai. All rights reserved.</p>
+        <div className="pt-6 border-t border-[#F7F2EA]/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#C9C2B6]">
+          <p>© {new Date().getFullYear()} ALFY HOMES. All rights reserved.</p>
           <p>
-            Screen shade swatches are illustrative — request complimentary physical cuttings or book an at-home consultation prior to cutting.
+            Screen colours may vary slightly by display — request a swatch cutting before ordering full yardage.
           </p>
         </div>
       </div>

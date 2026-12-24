@@ -8,7 +8,9 @@ import {
   subscribeConsultancyInternal,
   toggleBlockedSlot,
   updateConsultancyBooking,
+  updateFabricOrder,
 } from '../../lib/firestoreService';
+import { isOrderWaitingForMeasurement } from '../../lib/selectionRules';
 import type {
   BookedSlotDoc,
   ConsultancyAvailabilityConfig,
@@ -16,6 +18,7 @@ import type {
   ConsultancyRoomSpec,
   ConsultancyServiceType,
   ConsultancyStatus,
+  FabricOrder,
   RequestInternalEntry,
   StaffMember,
 } from '../../types';
@@ -42,6 +45,7 @@ const WEEKDAY_NAMES = [
 
 interface StaffConsultancyPanelProps {
   bookings: ConsultancyBooking[];
+  orders?: FabricOrder[];
   currentStaff: StaffMember;
   staffMembers: StaffMember[];
   onFlash: (msg: string) => void;
@@ -49,6 +53,7 @@ interface StaffConsultancyPanelProps {
 
 export function StaffConsultancyPanel({
   bookings,
+  orders = [],
   currentStaff,
   staffMembers,
   onFlash,
@@ -124,7 +129,27 @@ export function StaffConsultancyPanel({
           assignedMember ? `, Staff=${assignedMember.displayName}` : ''
         }${outcome.trim() ? ', recorded post-visit outcome' : ''}`
       );
-      onFlash(`Updated consultation ${selected.bookingCode}.`);
+      const linkedOrder = orders.find(
+        (o) =>
+          o.linkedBookingId === selected.id ||
+          (selected.linkedRequestId && o.linkedRequestId === selected.linkedRequestId)
+      );
+      if (
+        status === 'Visit Completed' &&
+        linkedOrder &&
+        isOrderWaitingForMeasurement(linkedOrder)
+      ) {
+        await updateFabricOrder(
+          linkedOrder,
+          { measurementsCompleted: true },
+          currentStaff
+        );
+        onFlash(
+          `Updated ${selected.bookingCode} & released measurement hold on ${linkedOrder.orderCode}.`
+        );
+      } else {
+        onFlash(`Updated consultation ${selected.bookingCode}.`);
+      }
       setSelected(null);
     } finally {
       setSaving(false);

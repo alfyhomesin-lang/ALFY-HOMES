@@ -465,6 +465,8 @@ export function FabricSwatch({
         <img
           src={photoUrl}
           alt={label ?? 'Fabric product photograph'}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setPhotoFailed(true)}
           className="w-full h-full object-cover block"
@@ -474,6 +476,8 @@ export function FabricSwatch({
         <img
           ref={imgRef}
           alt={label ?? 'Fabric swatch texture'}
+          loading="lazy"
+          decoding="async"
           className="w-full h-full object-cover block"
           draggable={false}
         />

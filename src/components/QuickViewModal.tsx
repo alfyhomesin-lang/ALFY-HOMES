@@ -55,10 +55,10 @@ export function QuickViewModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl bg-[#FFFFFF] border border-[#D6D6D3] shadow-[0_24px_60px_rgba(0,0,0,0.2)] grid grid-cols-1 md:grid-cols-12 overflow-hidden animate-page-enter"
+        className="w-full max-w-3xl bg-[#FBF8F3] border border-[#D9D1C4] shadow-[0_24px_60px_rgba(0,0,0,0.2)] grid grid-cols-1 md:grid-cols-12 overflow-hidden animate-page-enter"
       >
-        <div className="md:col-span-6 bg-[#F6F5F2] border-b md:border-b-0 md:border-r border-[#D6D6D3] p-4 flex flex-col">
-          <div className="aspect-[4/4.2] w-full overflow-hidden border border-[#D6D6D3] bg-[#FFFFFF]">
+        <div className="md:col-span-6 bg-[#F7F2EA] border-b md:border-b-0 md:border-r border-[#D9D1C4] p-4 flex flex-col">
+          <div className="aspect-[4/4.2] w-full overflow-hidden border border-[#D9D1C4] bg-[#FBF8F3]">
             <FabricSwatch
               hex={variant.hex}
               accentHex={variant.accentHex}
@@ -70,9 +70,12 @@ export function QuickViewModal({
               label={`${fabric.name} in ${variant.name}`}
             />
           </div>
-          <p className="mt-2.5 text-[11px] font-mono text-[#66635E] flex items-center justify-between">
-            <span>{fabric.sku}</span>
-            <span>{swatchAvail ? 'Swatch Available' : 'Consult Only'}</span>
+          <p className="mt-2.5 text-[11px] font-mono text-[#5C5852] flex items-center justify-between">
+            <span>
+              {fabric.sku}
+              {fabric.isSample ? ' · Sample' : ''}
+            </span>
+            <span>{swatchAvail ? 'Swatch Available' : 'Enquiry Only'}</span>
           </p>
         </div>
 
@@ -80,12 +83,12 @@ export function QuickViewModal({
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#A7957E]">
+                <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#5C5852]">
                   {MATERIAL_LABELS[fabric.material]} · {OPACITY_LABELS[fabric.opacity]}
                 </p>
                 <h2
                   id="quickview-title"
-                  className="font-display font-bold text-2xl sm:text-3xl uppercase text-[#111111] mt-1 leading-tight"
+                  className="font-display font-bold text-2xl sm:text-3xl uppercase text-[#2B2B2B] mt-1 leading-tight"
                 >
                   {fabric.name}
                 </h2>
@@ -94,27 +97,27 @@ export function QuickViewModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Close quick view"
-                className="p-1.5 text-[#66635E] hover:text-[#111111] cursor-pointer"
+                className="p-1.5 text-[#5C5852] hover:text-[#2B2B2B] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <p className="font-mono text-xl text-[#171717] tabular-nums">
+            <p className="font-mono text-xl text-[#2B2B2B] tabular-nums">
               {formatINR(fabric.pricePerMetre)}
-              <span className="text-xs font-sans text-[#525252]">
+              <span className="text-xs font-sans text-[#5C5852]">
                 {' '}
                 / {sellingUnit}
               </span>
             </p>
 
-            <p className="text-xs text-[#525252] leading-relaxed">
+            <p className="text-xs text-[#5C5852] leading-relaxed">
               {fabric.tagline}. {fabric.description}
             </p>
 
             <div>
               <p className="text-[11px] text-[#7A7874] mb-2">
-                Shade: <span className="text-[#171717] font-medium">{variant.name}</span>
+                Shade: <span className="text-[#2B2B2B] font-medium">{variant.name}</span>
               </p>
               <div className="flex flex-wrap gap-2">
                 {fabric.variants.map((v) => {
@@ -126,7 +129,7 @@ export function QuickViewModal({
                       onClick={() => setVariantId(v.id)}
                       title={v.name}
                       className={`w-7 h-7 p-0.5 border cursor-pointer ${
-                        active ? 'border-[#171717]' : 'border-[#D8D6D1]'
+                        active ? 'border-[#2B2B2B]' : 'border-[#D9D1C4]'
                       }`}
                     >
                       <span
@@ -139,18 +142,18 @@ export function QuickViewModal({
               </div>
             </div>
 
-            <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-[#D8D6D1] text-xs">
+            <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-[#D9D1C4] text-xs">
               <div>
                 <dt className="text-[#7A7874]">Width</dt>
-                <dd className="font-mono text-[#171717]">{fabric.widthCm} cm</dd>
+                <dd className="font-mono text-[#2B2B2B]">{fabric.widthCm} cm</dd>
               </div>
               <div>
                 <dt className="text-[#7A7874]">Weight</dt>
-                <dd className="font-mono text-[#171717]">{fabric.gsm} gsm</dd>
+                <dd className="font-mono text-[#2B2B2B]">{fabric.gsm} gsm</dd>
               </div>
               <div className="col-span-2">
                 <dt className="text-[#7A7874]">Composition &amp; Use</dt>
-                <dd className="text-[#171717]">
+                <dd className="text-[#2B2B2B]">
                   {fabric.composition} · {USE_LABELS[fabric.use]}
                 </dd>
               </div>
@@ -174,10 +177,10 @@ export function QuickViewModal({
                     );
                     onClose();
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 bg-[#171717] text-white px-3.5 py-2.5 text-xs font-medium cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] px-3.5 py-2.5 text-xs font-medium cursor-pointer transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add Fabric</span>
+                  <span>Add to room</span>
                 </button>
               )}
               {onRequestRoomAdd && swatchAvail && (
@@ -187,10 +190,10 @@ export function QuickViewModal({
                     onRequestRoomAdd(fabric, variant.id, 'swatch');
                     onClose();
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 border border-[#171717] bg-[#FFFFFF] text-[#171717] px-3.5 py-2.5 text-xs font-medium cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 border border-[#2B2B2B] bg-[#FBF8F3] text-[#2B2B2B] px-3.5 py-2.5 text-xs font-medium cursor-pointer"
                 >
                   <SwatchBook className="w-3.5 h-3.5" />
-                  <span>Order Swatch</span>
+                  <span>Swatch first</span>
                 </button>
               )}
             </div>
@@ -202,9 +205,9 @@ export function QuickViewModal({
                   onClose();
                   onOpenFull(fabric.id);
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#171717] underline underline-offset-4 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2B2B2B] underline underline-offset-4 cursor-pointer"
               >
-                <span>Open Full Specifications &amp; Metre Calculator</span>
+                <span>Open Full Specifications</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
 
@@ -212,13 +215,17 @@ export function QuickViewModal({
                 <button
                   type="button"
                   onClick={() => onToggleWishlist(fabric.id)}
-                  className="inline-flex items-center gap-1 text-xs text-[#525252] hover:text-[#171717] cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 border cursor-pointer transition-colors ${
+                    isSaved
+                      ? 'bg-[#2B2B2B] text-[#F7F2EA] border-[#2B2B2B]'
+                      : 'border-[#D9D1C4] text-[#2B2B2B] hover:border-[#2B2B2B]'
+                  }`}
                 >
                   <Bookmark
                     className="w-3.5 h-3.5"
                     fill={isSaved ? 'currentColor' : 'none'}
                   />
-                  <span>{isSaved ? 'Saved' : 'Save'}</span>
+                  <span>{isSaved ? 'In visit' : 'Add to visit'}</span>
                 </button>
               )}
             </div>
