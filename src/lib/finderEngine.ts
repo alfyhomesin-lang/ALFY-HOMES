@@ -34,8 +34,7 @@ export type FinderItemChoice =
   | 'curtains'
   | 'sheers'
   | 'upholstery'
-  | 'light-upholstery'
-  | 'curtain-set';
+  | 'light-upholstery';
 
 export type FinderLookId = 'plain' | 'textured' | 'patterned' | 'embellished';
 
@@ -51,8 +50,6 @@ export type FinderNeedId =
   | 'stains';
 
 export type RoomHarmonyStyle = 'blend' | 'gentle-contrast' | 'bold';
-
-export type CurtainStartBranch = 'light' | 'look' | 'room' | 'set';
 
 export type FinderBudgetId =
   | 'any'
@@ -152,8 +149,6 @@ export interface UnifiedFinderState {
   wallColourId?: string;
   sofaColourId?: string; // 'no-sofa' or palette id
   harmonyStyle?: RoomHarmonyStyle;
-  // Entry 4: Curtains start branch
-  curtainBranch?: CurtainStartBranch;
   // Extra user-applied refinements inside "See more" (never override locked constraints)
   refineColours: string[];
   refineMaterials: string[];
@@ -206,11 +201,6 @@ export const FINDER_ITEMS: FinderOptionMeta<FinderItemChoice>[] = [
     id: 'light-upholstery',
     label: 'Accent & Cushions',
     detail: 'Occasional chairs, headboards, and scatter cushions.',
-  },
-  {
-    id: 'curtain-set',
-    label: 'Sheer + Curtain Set',
-    detail: 'Pair one daylight sheer with one curtain drape for a window.',
   },
 ];
 
@@ -290,8 +280,6 @@ export function getNeedsForItem(item?: FinderItemChoice): FinderNeedId[] {
       return ['heavy-wear', 'easy-care', 'pets', 'stains'];
     case 'light-upholstery':
       return ['easy-care', 'heavy-wear', 'pets', 'stains'];
-    case 'curtain-set':
-      return ['privacy', 'darkness', 'easy-care', 'pets', 'stains'];
     case 'curtains':
     default:
       return ['daylight', 'privacy', 'darkness', 'easy-care', 'pets', 'stains'];
@@ -571,12 +559,6 @@ export function isFabricEligibleForItem(f: Fabric, item?: FinderItemChoice): boo
       return f.opacity === 'sheer' || apps.includes('sheers');
     case 'curtains':
       return apps.includes('curtains') || f.use === 'curtains' || f.use === 'both';
-    case 'curtain-set':
-      // Curtain side of the set (non-sheer drapes); sheers are paired separately.
-      return (
-        f.opacity !== 'sheer' &&
-        (apps.includes('curtains') || f.use === 'curtains' || f.use === 'both')
-      );
     case 'upholstery': {
       const canUpholster =
         apps.includes('upholstery') || f.use === 'upholstery' || f.use === 'both';
@@ -644,16 +626,14 @@ export function countGuidedColourMatches(
   state: UnifiedFinderState,
   colourId: string
 ): number {
+  const isCurtain = state.item === 'curtains' || state.entryMode === 'curtains';
   return fabrics.filter((f) => {
     if (!isFabricAvailable(f)) return false;
     if (state.item && !isFabricEligibleForItem(f, state.item)) return false;
-    if (state.room && state.room !== 'not-sure' && !f.rooms.includes(state.room)) {
+    if (!isCurtain && state.lightLevel && state.lightLevel !== 'not-sure' && f.opacity !== state.lightLevel) {
       return false;
     }
-    if (state.lightLevel && state.lightLevel !== 'not-sure' && f.opacity !== state.lightLevel) {
-      return false;
-    }
-    if (state.needs.length > 0 && !state.needs.every((n) => matchesNeedStrict(f, n, state.item))) {
+    if (!isCurtain && state.needs.length > 0 && !state.needs.every((n) => matchesNeedStrict(f, n, state.item))) {
       return false;
     }
     if (state.looks.length > 0) {
@@ -669,16 +649,14 @@ export function countGuidedBudgetMatches(
   state: UnifiedFinderState,
   budgetId: FinderBudgetId
 ): number {
+  const isCurtain = state.item === 'curtains' || state.entryMode === 'curtains';
   return fabrics.filter((f) => {
     if (!isFabricAvailable(f)) return false;
     if (state.item && !isFabricEligibleForItem(f, state.item)) return false;
-    if (state.room && state.room !== 'not-sure' && !f.rooms.includes(state.room)) {
+    if (!isCurtain && state.lightLevel && state.lightLevel !== 'not-sure' && f.opacity !== state.lightLevel) {
       return false;
     }
-    if (state.lightLevel && state.lightLevel !== 'not-sure' && f.opacity !== state.lightLevel) {
-      return false;
-    }
-    if (state.needs.length > 0 && !state.needs.every((n) => matchesNeedStrict(f, n, state.item))) {
+    if (!isCurtain && state.needs.length > 0 && !state.needs.every((n) => matchesNeedStrict(f, n, state.item))) {
       return false;
     }
     if (state.looks.length > 0) {
@@ -967,13 +945,6 @@ export interface FinderPick {
   matchedAllLooks: boolean;
 }
 
-export interface SheerCurtainPair {
-  id: string;
-  sheer: FinderPick;
-  curtain: FinderPick;
-  pairReason: string;
-}
-
 export interface FilterBucketCount {
   id: string;
   label: string;
@@ -986,6 +957,14 @@ export interface ClosestBudgetPick {
   priceDelta: number;
   direction: 'below' | 'above';
   label: string;
+}
+
+export interface FinderCloseOption {
+  pick: FinderPick;
+  differenceLabel: string;
+  relaxedCount: number;
+  priorityTier: number;
+  priceDelta: number;
 }
 
 export interface UnifiedFinderFilterCounts {
@@ -1004,8 +983,6 @@ export interface UnifiedFinderResult {
   moreMatches: FinderPick[];
   totalBeforeRefinement: number;
   totalAfterRefinement: number;
-  pairedSets: SheerCurtainPair[];
-  matchingSheersForSet: FinderPick[];
   lockedConstraints: { label: string; value: string }[];
   harmonyPreview?: HarmonyPreview;
   wallSwatch?: RoomPaletteSwatch;
@@ -1018,6 +995,7 @@ export interface UnifiedFinderResult {
   hasActiveBudget: boolean;
   budgetNoMatch: boolean;
   closestBudgetPicks: ClosestBudgetPick[];
+  closeOptions: FinderCloseOption[];
 }
 
 function buildOneLineReason(
@@ -1053,7 +1031,6 @@ function buildOneLineReason(
   if (
     state.item === 'curtains' ||
     state.item === 'sheers' ||
-    state.item === 'curtain-set' ||
     (!state.item && f.use === 'curtains')
   ) {
     parts.push(OPACITY_LABELS[f.opacity]);
@@ -1082,26 +1059,30 @@ export function runUnifiedFinder(
 ): UnifiedFinderResult {
   const lockedConstraints: { label: string; value: string }[] = [];
 
+  const isCurtainFlow = state.item === 'curtains' || state.entryMode === 'curtains';
+
   // Determine locked item
   if (state.item) {
     const itemMeta = FINDER_ITEMS.find((i) => i.id === state.item);
     if (itemMeta) lockedConstraints.push({ label: 'Item', value: itemMeta.label });
   }
 
-  // Determine locked light level
-  if (state.lightLevel && state.lightLevel !== 'not-sure') {
+  // Determine locked light level (not used in curtain flow)
+  if (!isCurtainFlow && state.lightLevel && state.lightLevel !== 'not-sure') {
     lockedConstraints.push({
       label: 'Light',
       value: OPACITY_LABELS[state.lightLevel],
     });
   }
 
-  // Determine locked needs
-  for (const need of state.needs) {
-    lockedConstraints.push({
-      label: 'Need',
-      value: FINDER_NEEDS_META[need].label,
-    });
+  // Determine locked needs (not used in curtain flow)
+  if (!isCurtainFlow) {
+    for (const need of state.needs) {
+      lockedConstraints.push({
+        label: 'Need',
+        value: FINDER_NEEDS_META[need].label,
+      });
+    }
   }
 
   // Room-colour harmony resolution (Entry 3)
@@ -1164,18 +1145,13 @@ export function runUnifiedFinder(
     // Item lock
     if (state.item && !isFabricEligibleForItem(f, state.item)) continue;
 
-    // Room preference (when explicitly chosen and not 'not-sure')
-    if (state.room && state.room !== 'not-sure' && !f.rooms.includes(state.room)) {
+    // Light level lock (skipped for curtains)
+    if (!isCurtainFlow && state.lightLevel && state.lightLevel !== 'not-sure' && f.opacity !== state.lightLevel) {
       continue;
     }
 
-    // Light level lock
-    if (state.lightLevel && state.lightLevel !== 'not-sure' && f.opacity !== state.lightLevel) {
-      continue;
-    }
-
-    // Safety / Care needs lock
-    if (state.needs.length > 0) {
+    // Safety / Care needs lock (skipped for curtains)
+    if (!isCurtainFlow && state.needs.length > 0) {
       const ok = state.needs.every((need) => matchesNeedStrict(f, need, state.item));
       if (!ok) continue;
     }
@@ -1480,44 +1456,259 @@ export function runUnifiedFinder(
         .sort((a, b) => {
           if (a.priceDelta !== b.priceDelta) return a.priceDelta - b.priceDelta;
           return a.pick.fabric.pricePerMetre - b.pick.fabric.pricePerMetre;
-        })
-        .slice(0, 3);
+        });
     }
   }
 
-  // For Entry 4 "Sheer + curtain set": build paired combinations strictly from saved data
-  let pairedSets: SheerCurtainPair[] = [];
-  let matchingSheersForSet: FinderPick[] = [];
-  if (state.item === 'curtain-set') {
-    const sheerCandidates = fabrics
-      .filter((f) => {
-        if (!isFabricEligibleForItem(f, 'sheers')) return false;
-        if (state.room && state.room !== 'not-sure' && !f.rooms.includes(state.room)) {
-          return false;
+  // Build unlimited suitable Close Options (preserving item, safety/care needs, and light constraints)
+  const exactIds = new Set(refined.map((r) => r.fabric.id));
+  const closeOptions: FinderCloseOption[] = [];
+
+  const hasRelaxablePreference =
+    hasActiveBudget ||
+    state.colours.length > 0 ||
+    state.looks.length > 0 ||
+    Boolean(harmonyPreview) ||
+    hasActiveRefinements ||
+    searchTokens.length > 0;
+
+  if (hasRelaxablePreference) {
+    const searchRequiresPet = searchTokens.some(
+      (t) => t === 'pet' || t === 'pets' || t === 'pet-friendly'
+    );
+    const searchRequiresStain = searchTokens.some(
+      (t) => t === 'stain' || t === 'stains' || t === 'stain-resistant'
+    );
+    const searchRequiresBlackout = searchTokens.some((t) => t === 'blackout');
+    const searchRequiresDimout = searchTokens.some((t) => t === 'dimout');
+
+    const nonSafetyTokens = searchTokens.filter(
+      (t) =>
+        t !== 'pet' &&
+        t !== 'pets' &&
+        t !== 'pet-friendly' &&
+        t !== 'stain' &&
+        t !== 'stains' &&
+        t !== 'stain-resistant' &&
+        t !== 'blackout' &&
+        t !== 'dimout'
+    );
+
+    for (const f of fabrics) {
+      if (exactIds.has(f.id)) continue;
+      if (!isFabricAvailable(f)) continue;
+      if (state.item && !isFabricEligibleForItem(f, state.item)) continue;
+      if (
+        !isCurtainFlow &&
+        state.lightLevel &&
+        state.lightLevel !== 'not-sure' &&
+        f.opacity !== state.lightLevel
+      ) {
+        continue;
+      }
+      if (!isCurtainFlow && state.needs.length > 0) {
+        const ok = state.needs.every((need) => matchesNeedStrict(f, need, state.item));
+        if (!ok) continue;
+      }
+      if (searchRequiresPet && f.petFriendly !== true) continue;
+      if (searchRequiresStain && f.stainResistant !== true) continue;
+      if (
+        searchRequiresBlackout &&
+        f.opacity !== 'blackout' &&
+        f.opacity !== 'dimout'
+      ) {
+        continue;
+      }
+      if (
+        searchRequiresDimout &&
+        f.opacity !== 'dimout' &&
+        f.opacity !== 'blackout'
+      ) {
+        continue;
+      }
+
+      const diffs: string[] = [];
+      let relaxedCount = 0;
+      let priorityTier = 0;
+      let priceDelta = 0;
+
+      // 1. Price / Budget check
+      if (hasActiveBudget && budgetMeta && !matchesBudget(f.pricePerMetre, state.budget)) {
+        const dist = getBudgetDistance(f.pricePerMetre, state.budget);
+        const dir = dist.direction === 'below' ? 'below' : 'above';
+        priceDelta = dist.distance;
+        diffs.push(`${formatINR(dist.distance)}/m ${dir} budget`);
+        relaxedCount++;
+        priorityTier = Math.max(priorityTier, 1);
+      }
+
+      // 2. Colour check (guided colours, harmony colours, refine colours, or colour search tokens)
+      let pickedVariant = f.variants[0];
+      if (!pickedVariant) continue;
+      let colourDiffers = false;
+
+      if (state.colours.length > 0) {
+        const v = f.variants.find((vr) =>
+          state.colours.includes(getVariantFinderColour(vr))
+        );
+        if (v) pickedVariant = v;
+        else colourDiffers = true;
+      }
+
+      if (harmonyPreview && harmonyPreview.buckets.length > 0) {
+        const v = f.variants.find((vr) =>
+          harmonyPreview.buckets.includes(getVariantFinderColour(vr))
+        );
+        if (v) pickedVariant = v;
+        else colourDiffers = true;
+      }
+
+      if (state.refineColours.length > 0) {
+        const v = f.variants.find((vr) =>
+          state.refineColours.includes(getVariantFinderColour(vr))
+        );
+        if (v) pickedVariant = v;
+        else colourDiffers = true;
+      }
+
+      const colourTokens = nonSafetyTokens.filter((t) => Boolean(COLOUR_SYNONYMS[t]));
+      const attrTokens = nonSafetyTokens.filter((t) => !COLOUR_SYNONYMS[t]);
+
+      if (colourTokens.length > 0) {
+        let anyColMatched = false;
+        for (const tok of colourTokens) {
+          const res = fabricMatchesToken(f, tok, taxonomy);
+          if (res.matched) {
+            anyColMatched = true;
+            if (res.variant) pickedVariant = res.variant;
+          } else {
+            colourDiffers = true;
+          }
         }
-        return true;
-      })
-      .sort((a, b) => (b.featuredRibbon ? 1 : 0) - (a.featuredRibbon ? 1 : 0));
+        if (!anyColMatched) colourDiffers = true;
+      }
 
-    matchingSheersForSet = sheerCandidates.map((f) => ({
-      fabric: f,
-      matchedVariant: f.variants[0],
-      matchedLooks: getFabricLooks(f),
-      matchedAllLooks: true,
-      reason: `Sheer layer · ${f.widthCm} cm wide${f.sheerPrivacyVerified ? ' · Softer daytime privacy' : ''}`,
-    }));
+      if (colourDiffers) {
+        diffs.push(`Different colour (${pickedVariant.name})`);
+        relaxedCount++;
+        priorityTier = Math.max(priorityTier, 2);
+      }
 
-    if (matchingSheersForSet.length > 0 && refined.length > 0) {
-      pairedSets = refined.slice(0, 3).map((curtainPick, idx) => {
-        const sheerPick = matchingSheersForSet[idx % matchingSheersForSet.length];
-        return {
-          id: `${sheerPick.fabric.id}__${curtainPick.fabric.id}`,
-          sheer: sheerPick,
-          curtain: curtainPick,
-          pairReason: `Pairs ${sheerPick.fabric.name} daylight sheer with ${OPACITY_LABELS[curtainPick.fabric.opacity].toLowerCase()} ${curtainPick.fabric.name} drape.`,
-        };
+      // 3. Look / Refinements / Search attribute check
+      const fLooks = getFabricLooks(f);
+      let matchedLooks: FinderLookId[] = [];
+      let matchedAllLooks = true;
+      if (state.looks.length > 0) {
+        matchedLooks = state.looks.filter((lk) => fLooks.includes(lk));
+        matchedAllLooks = matchedLooks.length === state.looks.length;
+        if (matchedLooks.length === 0) {
+          diffs.push('Different look');
+          relaxedCount++;
+          priorityTier = Math.max(priorityTier, 3);
+        }
+      }
+
+      if (
+        state.refineDesigns.length > 0 &&
+        !state.refineDesigns.includes(getFabricPattern(f))
+      ) {
+        diffs.push('Different pattern');
+        relaxedCount++;
+        priorityTier = Math.max(priorityTier, 3);
+      }
+      if (state.refineWeaves.length > 0 && !state.refineWeaves.includes(f.weave)) {
+        diffs.push('Different weave');
+        relaxedCount++;
+        priorityTier = Math.max(priorityTier, 3);
+      }
+      if (state.refineMaterials.length > 0 && !state.refineMaterials.includes(f.material)) {
+        diffs.push(`In ${MATERIAL_LABELS[f.material] ?? f.material}`);
+        relaxedCount++;
+        priorityTier = Math.max(priorityTier, 4);
+      }
+      if (state.refineLooks.length > 0 && !state.refineLooks.some((lk) => fLooks.includes(lk))) {
+        diffs.push('Different look');
+        relaxedCount++;
+        priorityTier = Math.max(priorityTier, 3);
+      }
+      if (
+        state.refineOpacities.length > 0 &&
+        !state.refineOpacities.includes(f.opacity)
+      ) {
+        diffs.push(`${OPACITY_LABELS[f.opacity]}`);
+        relaxedCount++;
+        priorityTier = Math.max(priorityTier, 4);
+      }
+      if (
+        state.refineRooms.length > 0 &&
+        !state.refineRooms.some((r) => f.rooms.includes(r))
+      ) {
+        diffs.push('Other room fit');
+        relaxedCount++;
+        priorityTier = Math.max(priorityTier, 4);
+      }
+
+      if (attrTokens.length > 0) {
+        const matchedAttrTokens = attrTokens.filter(
+          (t) => fabricMatchesToken(f, t, taxonomy).matched
+        );
+        const missed = attrTokens.length - matchedAttrTokens.length;
+        if (missed > 0) {
+          const hasSafetyLock =
+            searchRequiresPet ||
+            searchRequiresStain ||
+            searchRequiresBlackout ||
+            searchRequiresDimout ||
+            state.needs.length > 0;
+          const hasColMatch =
+            colourTokens.length > 0 &&
+            colourTokens.some((t) => fabricMatchesToken(f, t, taxonomy).matched);
+          if (matchedAttrTokens.length === 0 && !hasColMatch && !hasSafetyLock) {
+            continue;
+          }
+          diffs.push(
+            matchedAttrTokens.length > 0
+              ? `Matches "${matchedAttrTokens[0]}"`
+              : 'Closest match in catalogue'
+          );
+          relaxedCount += missed;
+          priorityTier = Math.max(priorityTier, 3);
+        }
+      }
+
+      if (diffs.length === 0) continue;
+
+      const uniqueDiffs = Array.from(new Set(diffs)).slice(0, 2);
+      closeOptions.push({
+        pick: {
+          fabric: f,
+          matchedVariant: pickedVariant,
+          matchedLooks,
+          matchedAllLooks,
+          reason: buildOneLineReason(
+            f,
+            pickedVariant,
+            state,
+            matchedLooks,
+            taxonomy
+          ),
+        },
+        differenceLabel: uniqueDiffs.join(' · '),
+        relaxedCount,
+        priorityTier,
+        priceDelta,
       });
     }
+
+    closeOptions.sort((a, b) => {
+      if (a.relaxedCount !== b.relaxedCount) return a.relaxedCount - b.relaxedCount;
+      if (a.priorityTier !== b.priorityTier) return a.priorityTier - b.priorityTier;
+      if (a.priceDelta !== b.priceDelta) return a.priceDelta - b.priceDelta;
+      const aFeat = a.pick.fabric.featuredRibbon ? 1 : 0;
+      const bFeat = b.pick.fabric.featuredRibbon ? 1 : 0;
+      if (bFeat !== aFeat) return bFeat - aFeat;
+      return a.pick.fabric.pricePerMetre - b.pick.fabric.pricePerMetre;
+    });
   }
 
   // Plain-language no-match explanation (zero silent substitution)
@@ -1540,19 +1731,18 @@ export function runUnifiedFinder(
       noMatchReason = `No curtains currently match the ${harmonyPreview.label} colour group for your selected wall${sofaSwatch ? ' and sofa' : ''} colours.`;
     } else {
       const lockedText = lockedConstraints.map((c) => `${c.label}: ${c.value}`).join(' · ');
+      const curtainOnly = state.item === 'curtains' || state.entryMode === 'curtains';
       noMatchReason = lockedText
-        ? `No saved fabric matches ${lockedText}${state.room && state.room !== 'not-sure' ? ` in ${FINDER_ROOMS.find((r) => r.id === state.room)?.label}` : ''}${state.colours.length > 0 ? ` in the chosen colour` : ''}${budgetMeta ? ` within ${budgetMeta.label}/m` : ''}. We kept your chosen item, light level, and needs locked.`
+        ? `No saved fabric matches ${lockedText}${state.colours.length > 0 ? ' in the chosen colour' : ''}${budgetMeta ? ` within ${budgetMeta.label}/m` : ''}.${curtainOnly ? ' We kept your curtain and look choices locked.' : ' We kept your chosen item and needs locked.'}`
         : 'No saved fabrics matched your selections.';
     }
   }
 
   return {
-    bestPicks: refined.slice(0, 3),
-    moreMatches: refined.slice(3),
+    bestPicks: refined,
+    moreMatches: [],
     totalBeforeRefinement: coreMatches.length,
     totalAfterRefinement: refined.length,
-    pairedSets,
-    matchingSheersForSet,
     lockedConstraints,
     harmonyPreview,
     wallSwatch,
@@ -1565,5 +1755,6 @@ export function runUnifiedFinder(
     hasActiveBudget,
     budgetNoMatch,
     closestBudgetPicks,
+    closeOptions,
   };
 }

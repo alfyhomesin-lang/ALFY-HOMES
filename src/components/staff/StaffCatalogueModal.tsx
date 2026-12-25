@@ -26,6 +26,7 @@ import {
   subscribeFabricPhotos,
 } from '../../lib/firestoreService';
 import { compressImageFileToDataUrl } from '../../lib/imageUpload';
+import { isNonSheerCurtainFabric } from '../../lib/lining';
 import {
   MAX_FABRIC_PHOTOS,
   type ColourFamily,
@@ -145,6 +146,9 @@ export function StaffCatalogueModal({
   );
   const [finderTags, setFinderTags] = useState((fabric.finderTags ?? []).join(', '));
   const [available, setAvailable] = useState(isFabricAvailable(fabric));
+  const [liningAllowed, setLiningAllowed] = useState(
+    fabric.liningAllowed !== false
+  );
   const [variants, setVariants] = useState<FabricVariant[]>(() =>
     fabric.variants.map((v) => ({ ...v }))
   );
@@ -411,6 +415,7 @@ export function StaffCatalogueModal({
           .map((t) => t.trim())
           .filter(Boolean),
         available,
+        liningAllowed,
         variants: cleanVariants,
         variantStock,
       });
@@ -794,6 +799,22 @@ export function StaffCatalogueModal({
                 />
                 <span>Easy Care Washable</span>
               </label>
+              {isNonSheerCurtainFabric({
+                ...fabric,
+                opacity,
+                material,
+                use,
+                applications,
+              }) && (
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={liningAllowed}
+                    onChange={(e) => setLiningAllowed(e.target.checked)}
+                  />
+                  <span>Allow Curtain Lining</span>
+                </label>
+              )}
             </div>
 
             <label className="block">

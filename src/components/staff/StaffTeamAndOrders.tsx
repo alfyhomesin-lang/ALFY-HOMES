@@ -12,14 +12,33 @@ import {
   canTransitionOrderStatus,
   isOrderWaitingForMeasurement,
 } from '../../lib/selectionRules';
+import {
+  LINING_CHOICE_LABELS,
+  LINING_TO_BE_CONFIRMED,
+  buildLiningBreakdown,
+  canEditOrderLining,
+  isLiningEligibleItem,
+  isLiningOptionAvailable,
+  normalizeLiningChoice,
+  summarizeOrderLiningStatus,
+} from '../../lib/lining';
 import type {
+  CurtainLiningChoice,
+  Fabric,
   FabricOrder,
+  LiningConfig,
   OrderStatus,
   StaffAuditLog,
   StaffInvite,
   StaffMember,
   StaffRole,
 } from '../../types';
+
+const LINING_OPTIONS: CurtainLiningChoice[] = [
+  'none',
+  'semi-blackout',
+  'blackout-100',
+];
 
 const ORDER_STATUSES: OrderStatus[] = [
   'Placed',
@@ -32,16 +51,30 @@ const ORDER_STATUSES: OrderStatus[] = [
 
 export function StaffOrdersPanel({
   orders,
+  fabrics = [],
+  liningConfig,
   currentStaff,
   staffMembers,
+  onUpdateOrderLining,
   onFlash,
 }: {
   orders: FabricOrder[];
+  fabrics?: Fabric[];
+  liningConfig?: LiningConfig;
   currentStaff: StaffMember;
   staffMembers: StaffMember[];
+  onUpdateOrderLining?: (
+    order: FabricOrder,
+    matcher: { roomName?: string; fabricId: string; variantName?: string },
+    patch: { liningChoice: CurtainLiningChoice; liningMetres?: number | null }
+  ) => Promise<void>;
   onFlash: (msg: string) => void;
 }) {
   const [filterStatus, setFilterStatus] = useState<'all' | OrderStatus>('all');
+  const [liningMetresDrafts, setLiningMetresDrafts] = useState<
+    Record<string, string>
+  >({});
+  const [busyItemKey, setBusyItemKey] = useState<string | null>(null);
   const visibleOrders = orders.filter(
     (o) => filterStatus === 'all' || o.status === filterStatus
   );
@@ -54,8 +87,7 @@ export function StaffOrdersPanel({
             Room-Wise Orders ({visibleOrders.length})
           </h2>
           <p className="text-xs text-[#555555]">
-            View customer fabric orders organized by room, delivery details &amp;
-            fulfilment stage.
+            View customer fabric orders organized by room, curtain lining specs, delivery details &amp; fulfilment stage.
           </p>
         </div>
 
@@ -81,7 +113,13 @@ export function StaffOrdersPanel({
         </div>
       ) : (
         <div className="space-y-4">
-          {visibleOrders.map((ord) => (
+          {visibleOrders.map((ord) => {
+            const liningSummary = summarizeOrderLiningStatus(
+              ord.items,
+              liningConfig
+            );
+            const editableLining = canEditOrderLining(ord.status);
+            return (
             <article
               key={ord.id}
               className="bg-white border border-[#EAEAEA] p-5 space-y-4"
@@ -107,11 +145,23 @@ export function StaffOrdersPanel({
                   <p className="text-xs text-[#555555] mt-0.5">
                     {ord.deliveryAddress}
                   </p>
+                  {liningSummary.hasAnyLining && (
+                    <p className="text-[11px] font-mono text-[#2B2B2B] mt-1">
+                      Curtain lining (stitched):{' '}
+                      {liningSummary.hasUnconfirmedLining
+                        ? LINING_TO_BE_CONFIRMED
+                        : formatINR(liningSummary.confirmedLiningSubtotal)}
+                      {liningSummary.hasUnconfirmedLining &&
+                      liningSummary.confirmedLiningSubtotal > 0
+                        ? ` (${formatINR(liningSummary.confirmedLiningSubtotal)} confirmed + pending items)`
+                        : ''}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-sm font-medium text-[#111111] mr-2">
-                    {formatINR(ord.subtotal)}
+                    Cloth {formatINR(ord.subtotal)}
                   </span>
                   {isOrderWaitingForMeasurement(ord) && (
                     <button
@@ -201,7 +251,7 @@ export function StaffOrdersPanel({
                 {ord.roomsSummary.map((grp) => (
                   <div
                     key={grp.roomName}
-                    className="p-3 bg-[#FAFAFA] border border-[#EAEAEA] text-xs space-y-1.5"
+                    className="p-3 bg-[#FAFAFA] border border-[#EAEAEA] text-xs space-y-2.5"
                   >
                     <div className="flex justify-between font-medium text-[#111111]">
                       <span>{grp.roomName}</span>
@@ -209,22 +259,189 @@ export function StaffOrdersPanel({
                         {formatINR(grp.roomSubtotal)}
                       </span>
                     </div>
-                    {grp.items.map((it, idx) => (
-                      <p
-                        key={`${it.fabricId}-${idx}`}
-                        className="text-[11.5px] text-[#555555]"
-                      >
-                        {it.fabricName} ({it.variantName}) ·{' '}
-                        {it.mode === 'swatch'
-                          ? 'Free Swatch'
-                          : `${it.metres} m · ${it.mode}`}
-                      </p>
-                    ))}
+                    {grp.items.map((it, idx) => {
+                      const fab = fabrics.find((f) => f.id === it.fabricId);
+                      const eligible =
+                        it.mode !== 'swatch' &&
+                        (isLiningEligibleItem(it, fab) ||
+                          Boolean(it.liningChoice));
+                      const bd = eligible
+                        ? buildLiningBreakdown(it, liningConfig)
+                        : null;
+                      const activeChoice = normalizeLiningChoice(it.liningChoice);
+                      const itemKey = `${ord.id}-${grp.roomName}-${it.fabricId}-${idx}`;
+                      const draftMetres =
+                        liningMetresDrafts[itemKey] ??
+                        (typeof it.liningMetres === 'number' && it.liningMetres > 0
+                          ? String(it.liningMetres)
+                          : '');
+
+                      return (
+                        <div
+                          key={`${it.fabricId}-${idx}`}
+                          className="space-y-1.5 border-t border-[#EAEAEA] pt-2 first:border-t-0 first:pt-0"
+                        >
+                          <p className="text-[11.5px] text-[#555555]">
+                            <span className="text-[#111111] font-medium">
+                              {it.fabricName}
+                            </span>{' '}
+                            ({it.variantName}) ·{' '}
+                            {it.mode === 'swatch'
+                              ? 'Free Swatch'
+                              : `${it.metres} m · ${it.mode}`}
+                          </p>
+
+                          {bd && (
+                            <div className="bg-white border border-[#EAEAEA] p-2.5 space-y-1.5 text-[11px]">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-medium text-[#111111]">
+                                  Lining: {bd.choiceLabel}
+                                </span>
+                                <span className="font-mono text-[#555555]">
+                                  Qty: {bd.quantityText} · Cost: {bd.costText}
+                                </span>
+                              </div>
+                              <p className="text-[#555555]">{bd.stitchNote}</p>
+                              {bd.edgeLightNote && (
+                                <p className="text-[#7A1F32]">{bd.edgeLightNote}</p>
+                              )}
+
+                              {editableLining && onUpdateOrderLining ? (
+                                <div className="pt-1.5 border-t border-[#EAEAEA] space-y-1.5">
+                                  <div className="flex flex-wrap gap-1">
+                                    {LINING_OPTIONS.map((opt) => {
+                                      const selected = activeChoice === opt;
+                                      const avail = isLiningOptionAvailable(
+                                        opt,
+                                        liningConfig
+                                      );
+                                      if (!avail && !selected) return null;
+                                      return (
+                                        <button
+                                          key={opt}
+                                          type="button"
+                                          disabled={busyItemKey === itemKey || selected}
+                                          onClick={async () => {
+                                            setBusyItemKey(itemKey);
+                                            try {
+                                              await onUpdateOrderLining(
+                                                ord,
+                                                {
+                                                  roomName: grp.roomName,
+                                                  fabricId: it.fabricId,
+                                                  variantName: it.variantName,
+                                                },
+                                                { liningChoice: opt }
+                                              );
+                                              onFlash(
+                                                `${ord.orderCode}: Updated lining for ${it.fabricName} to ${LINING_CHOICE_LABELS[opt]}.`
+                                              );
+                                            } catch (err) {
+                                              onFlash(
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : 'Unable to update lining.'
+                                              );
+                                            } finally {
+                                              setBusyItemKey(null);
+                                            }
+                                          }}
+                                          className={`px-2 py-0.5 text-[10.5px] border transition-colors ${
+                                            selected
+                                              ? 'bg-[#111111] text-white border-[#111111]'
+                                              : 'bg-[#FAFAFA] text-[#111111] border-[#D8D6D1] hover:border-[#111111] cursor-pointer'
+                                          }`}
+                                        >
+                                          {LINING_CHOICE_LABELS[opt]}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {activeChoice !== 'none' && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <label className="text-[10.5px] text-[#555555]">
+                                        Lining metres:
+                                      </label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="0.5"
+                                        placeholder="To be confirmed"
+                                        aria-label={`Lining metres for ${it.fabricName} in ${ord.orderCode}`}
+                                        value={draftMetres}
+                                        onChange={(e) =>
+                                          setLiningMetresDrafts((prev) => ({
+                                            ...prev,
+                                            [itemKey]: e.target.value,
+                                          }))
+                                        }
+                                        className="w-28 bg-[#FAFAFA] border border-[#D8D6D1] px-2 py-0.5 font-mono text-[11px] text-[#111111]"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={busyItemKey === itemKey}
+                                        onClick={async () => {
+                                          const raw = draftMetres.trim();
+                                          const parsed = raw ? parseFloat(raw) : null;
+                                          const nextMetres =
+                                            parsed !== null &&
+                                            Number.isFinite(parsed) &&
+                                            parsed > 0
+                                              ? parsed
+                                              : null;
+                                          setBusyItemKey(itemKey);
+                                          try {
+                                            await onUpdateOrderLining(
+                                              ord,
+                                              {
+                                                roomName: grp.roomName,
+                                                fabricId: it.fabricId,
+                                                variantName: it.variantName,
+                                              },
+                                              {
+                                                liningChoice: activeChoice,
+                                                liningMetres: nextMetres,
+                                              }
+                                            );
+                                            onFlash(
+                                              nextMetres
+                                                ? `${ord.orderCode}: Set lining metres to ${nextMetres} m.`
+                                                : `${ord.orderCode}: Marked lining metres "To be confirmed".`
+                                            );
+                                          } catch (err) {
+                                            onFlash(
+                                              err instanceof Error
+                                                ? err.message
+                                                : 'Unable to save lining quantity.'
+                                            );
+                                          } finally {
+                                            setBusyItemKey(null);
+                                          }
+                                        }}
+                                        className="px-2 py-0.5 bg-[#111111] text-white text-[10.5px] cursor-pointer disabled:opacity-50"
+                                      >
+                                        Save qty
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <p className="text-[10.5px] font-mono text-[#6D6A65]">
+                                  Order {ord.status.toLowerCase()} — lining locked
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 ))}
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

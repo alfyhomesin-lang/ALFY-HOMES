@@ -41,6 +41,7 @@ import type {
   ConsultancyServiceType,
   ConsultancyStatus,
   ConsultancySwatchSelection,
+  CurtainLiningChoice,
   CustomerRequest,
   CustomerRequestCategory,
   CustomerRequestStatus,
@@ -50,6 +51,7 @@ import type {
   FabricPhoto,
   CoverObjectItem,
   HeroConfig,
+  LiningConfig,
   MeasurementBooking,
   MeasurementServiceType,
   OrderLineItem,
@@ -69,6 +71,13 @@ import type {
   SwatchStatus,
   TaxonomyConfig,
 } from '../types';
+import {
+  DEFAULT_LINING_CONFIG,
+  buildLiningBreakdown,
+  canEditOrderLining,
+  normalizeLiningChoice,
+  sanitizeLiningConfig,
+} from './lining';
 import { canTransitionOrderStatus } from './selectionRules';
 import { MEDIA_ASSETS } from '../types';
 
@@ -610,6 +619,7 @@ export const DEFAULT_HERO_CONFIG: HeroConfig = {
   },
   coverObjects: DEFAULT_COVER_OBJECTS,
   wideCurtainMultiplier: DEFAULT_WIDE_CURTAIN_MULTIPLIER,
+  liningConfig: DEFAULT_LINING_CONFIG,
 };
 
 function sanitizeHeroSlideImages(raw: unknown, fallbackFirst: string): string[] {
@@ -701,6 +711,7 @@ export function subscribeHeroConfig(
         editorialImages: sanitizeEditorialImages(d.editorialImages),
         coverObjects: sanitizeCoverObjects(d.coverObjects),
         wideCurtainMultiplier: sanitizeWideMultiplier(d.wideCurtainMultiplier),
+        liningConfig: sanitizeLiningConfig(d.liningConfig),
         updatedAt: d.updatedAt ? toIsoString(d.updatedAt) : undefined,
       });
     },
@@ -720,6 +731,7 @@ export async function saveHeroConfig(
   );
   const sanitizedEditorial = sanitizeEditorialImages(config.editorialImages);
   const sanitizedCover = sanitizeCoverObjects(config.coverObjects);
+  const sanitizedLining = sanitizeLiningConfig(config.liningConfig);
   const payload = {
     eyebrow: config.eyebrow.trim().slice(0, 120) || DEFAULT_HERO_CONFIG.eyebrow,
     headline: config.headline.trim().slice(0, 140) || DEFAULT_HERO_CONFIG.headline,
@@ -734,6 +746,7 @@ export async function saveHeroConfig(
     editorialImages: sanitizedEditorial,
     coverObjects: sanitizedCover,
     wideCurtainMultiplier: sanitizeWideMultiplier(config.wideCurtainMultiplier),
+    liningConfig: sanitizedLining,
     updatedAt: serverTimestamp(),
   };
   try {
@@ -1147,18 +1160,43 @@ export async function submitFabricOrder(input: SubmitFabricOrderInput): Promise<
   const requestCode = generateReference('REQ');
   const customerUid = auth.currentUser?.uid ?? '';
 
-  const safeItems: OrderLineItem[] = input.items.slice(0, 60).map((it) => ({
-    fabricId: it.fabricId.slice(0, 120),
-    fabricName: it.fabricName.slice(0, 160),
-    fabricSku: clampStr(it.fabricSku, 60),
-    variantId: it.variantId.slice(0, 120),
-    variantName: it.variantName.slice(0, 120),
-    mode: it.mode,
-    metres: it.mode === 'swatch' ? 0 : Math.max(1, Number(it.metres) || 1),
-    pricePerMetre: Math.max(0, Number(it.pricePerMetre) || 0),
-    room: (it.room || 'Select Later').slice(0, 120),
-    note: clampStr(it.note, 300),
-  }));
+  const safeItems: OrderLineItem[] = input.items.slice(0, 60).map((it) => {
+    const liningChoice =
+      it.mode === 'curtains' ? normalizeLiningChoice(it.liningChoice) : undefined;
+    const liningMetres =
+      liningChoice && liningChoice !== 'none' && typeof it.liningMetres === 'number' && it.liningMetres > 0
+        ? Math.round(it.liningMetres * 100) / 100
+        : liningChoice && liningChoice !== 'none'
+          ? null
+          : undefined;
+    return stripUndefined({
+      fabricId: it.fabricId.slice(0, 120),
+      fabricName: it.fabricName.slice(0, 160),
+      fabricSku: clampStr(it.fabricSku, 60),
+      variantId: it.variantId.slice(0, 120),
+      variantName: it.variantName.slice(0, 120),
+      mode: it.mode,
+      category: it.category,
+      metres: it.mode === 'swatch' ? 0 : Math.max(1, Number(it.metres) || 1),
+      pricePerMetre: Math.max(0, Number(it.pricePerMetre) || 0),
+      room: (it.room || 'Select Later').slice(0, 120),
+      note: clampStr(it.note, 300),
+      liningChoice,
+      liningMetres,
+      liningPricePerMetre:
+        liningChoice && liningChoice !== 'none' && typeof it.liningPricePerMetre === 'number'
+          ? Math.max(0, Math.round(it.liningPricePerMetre))
+          : undefined,
+      liningWidthCm:
+        liningChoice && liningChoice !== 'none' && typeof it.liningWidthCm === 'number'
+          ? Math.max(50, Math.round(it.liningWidthCm))
+          : undefined,
+      liningStitchingCharge:
+        liningChoice && liningChoice !== 'none' && typeof it.liningStitchingCharge === 'number'
+          ? Math.max(0, Math.round(it.liningStitchingCharge))
+          : undefined,
+    }) as unknown as OrderLineItem;
+  });
 
   const groupMap = new Map<string, OrderRoomGroup>();
   let subtotal = 0;
@@ -1172,16 +1210,24 @@ export async function submitFabricOrder(input: SubmitFabricOrderInput): Promise<
       items: [],
     };
     existingGroup.roomSubtotal += lineCost;
-    existingGroup.items.push({
-      fabricId: item.fabricId,
-      fabricName: item.fabricName,
-      fabricSku: item.fabricSku,
-      variantName: item.variantName,
-      mode: item.mode,
-      metres: item.metres,
-      pricePerMetre: item.pricePerMetre,
-      note: item.note,
-    });
+    existingGroup.items.push(
+      stripUndefined({
+        fabricId: item.fabricId,
+        fabricName: item.fabricName,
+        fabricSku: item.fabricSku,
+        variantName: item.variantName,
+        mode: item.mode,
+        category: item.category,
+        metres: item.metres,
+        pricePerMetre: item.pricePerMetre,
+        note: item.note,
+        liningChoice: item.liningChoice,
+        liningMetres: item.liningMetres,
+        liningPricePerMetre: item.liningPricePerMetre,
+        liningWidthCm: item.liningWidthCm,
+        liningStitchingCharge: item.liningStitchingCharge,
+      }) as OrderRoomGroup['items'][number]
+    );
     groupMap.set(item.room, existingGroup);
   }
 
@@ -1213,7 +1259,20 @@ export async function submitFabricOrder(input: SubmitFabricOrderInput): Promise<
   });
 
   const roomSummaryText = roomsSummary
-    .map((g) => `${g.roomName}: ${g.items.map((i) => `${i.fabricName} (${i.variantName}, ${i.mode === 'swatch' ? 'Swatch' : `${i.metres}m`})`).join(', ')}`)
+    .map(
+      (g) =>
+        `${g.roomName}: ${g.items
+          .map((i) => {
+            const lbd = buildLiningBreakdown(i);
+            const liningTag = lbd.hasLining
+              ? `, Lining: ${lbd.choiceLabel} (Qty: ${lbd.quantityText}, Cost: ${lbd.costText}, stitched)`
+              : i.liningChoice === 'none'
+                ? ', Lining: No lining'
+                : '';
+            return `${i.fabricName} (${i.variantName}, ${i.mode === 'swatch' ? 'Swatch' : `${i.metres}m`}${liningTag})`;
+          })
+          .join(', ')}`
+    )
     .join(' | ');
 
   const primary = safeItems[0];
@@ -1299,20 +1358,48 @@ export async function submitUnifiedSelectionRequest(
   const bookingId = hasVisit ? makeDocId('con') : undefined;
   const bookingCode = hasVisit ? generateReference('CON') : undefined;
 
-  const safeOrderItems: OrderLineItem[] = input.orderItems.slice(0, 60).map((it) => ({
-    fabricId: it.fabricId.slice(0, 120),
-    fabricName: it.fabricName.slice(0, 160),
-    fabricSku: clampStr(it.fabricSku, 60),
-    variantId: it.variantId.slice(0, 120),
-    variantName: it.variantName.slice(0, 120),
-    mode: it.mode,
-    category: it.category,
-    measurementNeeded: Boolean(it.measurementNeeded),
-    metres: Math.max(1, Number(it.metres) || 1),
-    pricePerMetre: Math.max(0, Number(it.pricePerMetre) || 0),
-    room: (it.room || 'Select Later').slice(0, 120),
-    note: clampStr(it.note, 300),
-  }));
+  const safeOrderItems: OrderLineItem[] = input.orderItems.slice(0, 60).map((it) => {
+    const isCurtain =
+      it.category === 'curtains' ||
+      (!it.category && it.mode === 'curtains');
+    const liningChoice = isCurtain
+      ? normalizeLiningChoice(it.liningChoice)
+      : undefined;
+    const liningMetres =
+      liningChoice && liningChoice !== 'none' && typeof it.liningMetres === 'number' && it.liningMetres > 0
+        ? Math.round(it.liningMetres * 100) / 100
+        : liningChoice && liningChoice !== 'none'
+          ? null
+          : undefined;
+    return stripUndefined({
+      fabricId: it.fabricId.slice(0, 120),
+      fabricName: it.fabricName.slice(0, 160),
+      fabricSku: clampStr(it.fabricSku, 60),
+      variantId: it.variantId.slice(0, 120),
+      variantName: it.variantName.slice(0, 120),
+      mode: it.mode,
+      category: it.category,
+      measurementNeeded: Boolean(it.measurementNeeded),
+      metres: Math.max(1, Number(it.metres) || 1),
+      pricePerMetre: Math.max(0, Number(it.pricePerMetre) || 0),
+      room: (it.room || 'Select Later').slice(0, 120),
+      note: clampStr(it.note, 300),
+      liningChoice,
+      liningMetres,
+      liningPricePerMetre:
+        liningChoice && liningChoice !== 'none' && typeof it.liningPricePerMetre === 'number'
+          ? Math.max(0, Math.round(it.liningPricePerMetre))
+          : undefined,
+      liningWidthCm:
+        liningChoice && liningChoice !== 'none' && typeof it.liningWidthCm === 'number'
+          ? Math.max(50, Math.round(it.liningWidthCm))
+          : undefined,
+      liningStitchingCharge:
+        liningChoice && liningChoice !== 'none' && typeof it.liningStitchingCharge === 'number'
+          ? Math.max(0, Math.round(it.liningStitchingCharge))
+          : undefined,
+    }) as unknown as OrderLineItem;
+  });
 
   const anyOrderNeedsMeasurement = safeOrderItems.some((it) => Boolean(it.measurementNeeded));
 
@@ -1327,18 +1414,25 @@ export async function submitUnifiedSelectionRequest(
       items: [],
     };
     grp.roomSubtotal += lineCost;
-    grp.items.push({
-      fabricId: item.fabricId,
-      fabricName: item.fabricName,
-      fabricSku: item.fabricSku,
-      variantName: item.variantName,
-      mode: item.mode,
-      category: item.category,
-      measurementNeeded: item.measurementNeeded,
-      metres: item.metres,
-      pricePerMetre: item.pricePerMetre,
-      note: item.note,
-    });
+    grp.items.push(
+      stripUndefined({
+        fabricId: item.fabricId,
+        fabricName: item.fabricName,
+        fabricSku: item.fabricSku,
+        variantName: item.variantName,
+        mode: item.mode,
+        category: item.category,
+        measurementNeeded: item.measurementNeeded,
+        metres: item.metres,
+        pricePerMetre: item.pricePerMetre,
+        note: item.note,
+        liningChoice: item.liningChoice,
+        liningMetres: item.liningMetres,
+        liningPricePerMetre: item.liningPricePerMetre,
+        liningWidthCm: item.liningWidthCm,
+        liningStitchingCharge: item.liningStitchingCharge,
+      }) as OrderRoomGroup['items'][number]
+    );
     groupMap.set(item.room, grp);
   }
   const roomsSummary = Array.from(groupMap.values()).slice(0, 25);
@@ -1492,8 +1586,16 @@ export async function submitUnifiedSelectionRequest(
 
   const summaryParts: string[] = [];
   if (orderCode) {
+    const liningNotes = safeOrderItems
+      .filter((it) => it.liningChoice && it.liningChoice !== 'none')
+      .map((it) => {
+        const bd = buildLiningBreakdown(it);
+        return `${it.fabricName}: ${bd.choiceLabel} (Qty: ${bd.quantityText}, Cost: ${bd.costText}, stitched to curtain)`;
+      });
     summaryParts.push(
-      `Order ${orderCode}: ${safeOrderItems.length} item(s), Est. ₹${orderSubtotal.toLocaleString('en-IN')}${anyOrderNeedsMeasurement ? ' (MEASUREMENT NEEDED)' : ''}`
+      `Order ${orderCode}: ${safeOrderItems.length} item(s), Est. cloth ₹${orderSubtotal.toLocaleString('en-IN')}${anyOrderNeedsMeasurement ? ' (MEASUREMENT NEEDED)' : ''}${
+        liningNotes.length > 0 ? ` | Lining: ${liningNotes.join('; ')}` : ''
+      }`
     );
   }
   if (swatchReference) {
@@ -2500,6 +2602,125 @@ export async function updateFabricOrder(
       `${order.orderCode} updated (status=${nextStatus}${patch.measurementsCompleted !== undefined ? `, measurementsCompleted=${patch.measurementsCompleted}` : ''})`
     );
   } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
+  }
+}
+
+export async function updateFabricOrderLining(
+  order: FabricOrder,
+  matcher: {
+    roomName?: string;
+    fabricId: string;
+    variantName?: string;
+    itemIndex?: number;
+  },
+  patch: {
+    liningChoice: CurtainLiningChoice;
+    liningMetres?: number | null;
+    liningConfig?: LiningConfig;
+  },
+  actor?: StaffMember | null
+): Promise<void> {
+  if (!canEditOrderLining(order.status)) {
+    throw new Error(
+      `Order ${order.orderCode} is already ${order.status}. Curtain lining can only be changed before the order is Confirmed.`
+    );
+  }
+
+  const nextChoice = normalizeLiningChoice(patch.liningChoice);
+  const optCfg =
+    nextChoice === 'none'
+      ? null
+      : (patch.liningConfig?.[nextChoice] ?? DEFAULT_LINING_CONFIG[nextChoice]);
+
+  const applyPatchToItem = <T extends OrderLineItem | OrderRoomGroup['items'][number]>(
+    it: T
+  ): T => {
+    const nextMetres =
+      nextChoice === 'none'
+        ? null
+        : patch.liningMetres !== undefined
+          ? patch.liningMetres && patch.liningMetres > 0
+            ? Math.round(patch.liningMetres * 100) / 100
+            : null
+          : typeof it.liningMetres === 'number' && it.liningMetres > 0
+            ? it.liningMetres
+            : null;
+    return stripUndefined({
+      ...it,
+      liningChoice: nextChoice,
+      liningMetres: nextMetres,
+      liningPricePerMetre:
+        nextChoice === 'none' ? undefined : optCfg?.pricePerMetre,
+      liningWidthCm: nextChoice === 'none' ? undefined : optCfg?.widthCm,
+      liningStitchingCharge:
+        nextChoice === 'none' ? undefined : optCfg?.stitchingCharge,
+    }) as unknown as T;
+  };
+
+  let flatMatched = false;
+  const nextItems = order.items.map((it, idx) => {
+    const matchByIndex =
+      matcher.itemIndex !== undefined && idx === matcher.itemIndex;
+    const matchByProps =
+      matcher.itemIndex === undefined &&
+      it.fabricId === matcher.fabricId &&
+      (!matcher.roomName || it.room === matcher.roomName) &&
+      (!matcher.variantName || it.variantName === matcher.variantName);
+    if (!flatMatched && (matchByIndex || matchByProps)) {
+      flatMatched = true;
+      return applyPatchToItem(it);
+    }
+    return stripUndefined({ ...it }) as unknown as OrderLineItem;
+  });
+
+  let roomMatched = false;
+  const nextRoomsSummary = order.roomsSummary.map((grp) => ({
+    roomName: grp.roomName,
+    roomSubtotal: grp.roomSubtotal,
+    items: grp.items.map((it) => {
+      if (
+        !roomMatched &&
+        it.fabricId === matcher.fabricId &&
+        (!matcher.roomName || grp.roomName === matcher.roomName) &&
+        (!matcher.variantName || it.variantName === matcher.variantName)
+      ) {
+        roomMatched = true;
+        return applyPatchToItem(it);
+      }
+      return stripUndefined({ ...it }) as OrderRoomGroup['items'][number];
+    }),
+  }));
+
+  try {
+    await updateDoc(doc(db, 'orders', order.id), {
+      items: nextItems,
+      roomsSummary: nextRoomsSummary,
+      updatedAt: serverTimestamp(),
+    });
+    if (actor) {
+      await appendAuditLog(
+        actor,
+        'UPDATE_ORDER_LINING',
+        'orders',
+        order.id,
+        `${order.orderCode}: Updated lining for ${matcher.fabricId} -> ${nextChoice}${
+          patch.liningMetres !== undefined
+            ? ` (${patch.liningMetres ?? 'To be confirmed'} m)`
+            : ''
+        }`
+      );
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (
+      message.toLowerCase().includes('permission') ||
+      message.toLowerCase().includes('insufficient')
+    ) {
+      throw new Error(
+        'Firestore security rules currently lock placed order line items after submission. See the security rule update instructions to enable live post-submission lining edits.'
+      );
+    }
     handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
   }
 }

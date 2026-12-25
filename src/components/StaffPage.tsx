@@ -47,6 +47,7 @@ import {
   type ColourFamily,
   type ConsultancyAvailabilityConfig,
   type ConsultancyBooking,
+  type CurtainLiningChoice,
   type CustomerRequest,
   type CustomerRequestCategory,
   type CustomerRequestStatus,
@@ -233,6 +234,11 @@ interface StaffPageProps {
   onResetTaxonomy: () => Promise<void>;
   onAddCustomFabric: (fabric: Fabric) => Promise<void>;
   onDeleteCustomFabric: (fabricId: string, fabricName: string) => Promise<void>;
+  onUpdateOrderLining?: (
+    order: FabricOrder,
+    matcher: { roomName?: string; fabricId: string; variantName?: string },
+    patch: { liningChoice: CurtainLiningChoice; liningMetres?: number | null }
+  ) => Promise<void>;
   onInspectFabric: (fabricId: string) => void;
 }
 
@@ -331,6 +337,7 @@ export function StaffPage({
   onResetTaxonomy,
   onAddCustomFabric,
   onDeleteCustomFabric,
+  onUpdateOrderLining,
   onInspectFabric,
 }: StaffPageProps) {
   const [activeTab, setActiveTab] = useState<StaffTab>('overview');
@@ -2072,8 +2079,11 @@ export function StaffPage({
               {orderSubTab === 'orders' ? (
                 <StaffOrdersPanel
                   orders={orders}
+                  fabrics={fabrics}
+                  liningConfig={heroConfig.liningConfig}
                   currentStaff={currentStaff}
                   staffMembers={staffMembers}
+                  onUpdateOrderLining={onUpdateOrderLining}
                   onFlash={showFlash}
                 />
               ) : (
@@ -3053,6 +3063,7 @@ export function StaffPage({
             : null
         }
         fabrics={fabrics}
+        liningConfig={heroConfig.liningConfig}
         currentStaff={currentStaff}
         staffMembers={staffMembers}
         onClose={() => setSelectedRequestId(null)}

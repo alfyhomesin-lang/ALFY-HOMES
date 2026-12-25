@@ -249,11 +249,12 @@
     },
     "FabricOrder": {
       "title": "FabricOrder",
-      "description": "Placed customer fabric order preserving full room-wise grouping and yardage specifications.",
+      "description": "Placed customer fabric order preserving full room-wise grouping, curtain lining specifications, and yardage specs.",
       "type": "object",
       "properties": {
         "orderCode": { "type": "string" },
         "linkedRequestId": { "type": "string" },
+        "linkedBookingId": { "type": "string" },
         "customerUid": { "type": "string" },
         "customerName": { "type": "string" },
         "phone": { "type": "string" },
@@ -264,6 +265,8 @@
         "roomsSummary": { "type": "array" },
         "items": { "type": "array" },
         "subtotal": { "type": "number" },
+        "measurementNeeded": { "type": "boolean" },
+        "measurementsCompleted": { "type": "boolean" },
         "notes": { "type": "string" },
         "status": { "type": "string", "enum": ["Placed", "Confirmed", "In Preparation", "Dispatched", "Delivered", "Cancelled"] },
         "assignedStaffUid": { "type": "string" },

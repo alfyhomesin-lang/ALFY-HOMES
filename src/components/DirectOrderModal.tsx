@@ -9,19 +9,30 @@ import {
   downloadOrderReceiptPdf,
   type OrderReceiptPdfOptions,
 } from '../lib/receiptPdf';
+import {
+  buildLiningBreakdown,
+  buildLiningFieldsForCartOrOrder,
+  isLiningEligibleFabric,
+  normalizeLiningChoice,
+} from '../lib/lining';
 import { getCategoryLabel } from '../lib/selectionRules';
 import type {
   CartItemMode,
   ContactDetails,
+  CurtainLiningChoice,
   CustomerSession,
   Fabric,
+  LiningConfig,
 } from '../types';
+import { CurtainLiningSelector } from './CurtainLiningSelector';
 
 interface DirectOrderModalProps {
   open: boolean;
   fabric: Fabric | null;
   initialVariantId?: string;
   initialMetres?: number | null;
+  initialLiningChoice?: CurtainLiningChoice;
+  liningConfig?: LiningConfig;
   session?: CustomerSession | null;
   savedContact?: ContactDetails | null;
   onClose: () => void;
@@ -36,6 +47,11 @@ interface DirectOrderReceipt {
   variantHex: string;
   metres: number;
   estimatedTotal: number;
+  liningChoice?: CurtainLiningChoice;
+  liningMetres?: number | null;
+  liningPricePerMetre?: number;
+  liningWidthCm?: number;
+  liningStitchingCharge?: number;
   customerName: string;
   phone: string;
   email?: string;
@@ -48,6 +64,8 @@ export function DirectOrderModal({
   fabric,
   initialVariantId,
   initialMetres,
+  initialLiningChoice = 'none',
+  liningConfig,
   session,
   savedContact,
   onClose,
@@ -56,6 +74,7 @@ export function DirectOrderModal({
 }: DirectOrderModalProps) {
   const [variantId, setVariantId] = useState('');
   const [metresInput, setMetresInput] = useState('5');
+  const [liningChoice, setLiningChoice] = useState<CurtainLiningChoice>('none');
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
@@ -72,6 +91,11 @@ export function DirectOrderModal({
         ? String(initialMetres)
         : '5'
     );
+    setLiningChoice(
+      isLiningEligibleFabric(fabric, 'curtains')
+        ? normalizeLiningChoice(initialLiningChoice)
+        : 'none'
+    );
     setCustomerName(session?.name || savedContact?.name || '');
     setPhone(session?.mobile || savedContact?.phone || '');
     setAddress(savedContact?.address || '');
@@ -79,7 +103,15 @@ export function DirectOrderModal({
     setError(null);
     setReceipt(null);
     setSubmitting(false);
-  }, [open, fabric, initialVariantId, initialMetres, session, savedContact]);
+  }, [
+    open,
+    fabric,
+    initialVariantId,
+    initialMetres,
+    initialLiningChoice,
+    session,
+    savedContact,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -104,6 +136,11 @@ export function DirectOrderModal({
       : fabric.use === 'upholstery'
         ? 'upholstery'
         : 'curtains';
+
+  const liningEligible = isLiningEligibleFabric(fabric, 'curtains');
+  const activeLiningBreakdown = liningEligible
+    ? buildLiningBreakdown({ liningChoice }, liningConfig)
+    : null;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -133,6 +170,9 @@ export function DirectOrderModal({
     }
 
     const cleanPhone = normalizeIndianMobile(phone);
+    const liningFields = liningEligible
+      ? buildLiningFieldsForCartOrOrder(liningChoice, liningConfig)
+      : {};
     setSubmitting(true);
     try {
       const res = await submitFabricOrder({
@@ -150,9 +190,16 @@ export function DirectOrderModal({
             variantId: variant.id,
             variantName: variant.name,
             mode: itemMode,
+            category:
+              itemMode === 'sheers'
+                ? 'sheers'
+                : itemMode === 'upholstery'
+                  ? 'upholstery'
+                  : 'curtains',
             metres: safeMetres,
             pricePerMetre: fabric.pricePerMetre,
             room: 'Direct Order',
+            ...liningFields,
           },
         ],
       });
@@ -173,6 +220,7 @@ export function DirectOrderModal({
         variantHex: variant.hex,
         metres: safeMetres,
         estimatedTotal: res.subtotal,
+        ...liningFields,
         customerName: customerName.trim(),
         phone: cleanPhone,
         email: receiptEmail,
@@ -206,6 +254,7 @@ export function DirectOrderModal({
     email: rec.email,
     deliveryAddress: rec.address,
     pinCode: rec.pinCode,
+    liningConfig,
     subtotal: rec.estimatedTotal,
     items: [
       {
@@ -224,12 +273,25 @@ export function DirectOrderModal({
         intent: 'order',
         metres: rec.metres,
         pricePerMetre: fabric.pricePerMetre,
+        liningChoice: rec.liningChoice,
+        liningMetres: rec.liningMetres,
+        liningPricePerMetre: rec.liningPricePerMetre,
+        liningWidthCm: rec.liningWidthCm,
+        liningStitchingCharge: rec.liningStitchingCharge,
       },
     ],
   });
 
+  const receiptLiningBd = receipt && liningEligible
+    ? buildLiningBreakdown(receipt, liningConfig)
+    : null;
+
   const whatsappMessage = receipt
-    ? `Hello ALFY HOMES, my fabric order reference is ${receipt.orderCode} (Request ${receipt.requestCode}). Fabric: ${fabric.name} (${fabric.sku}), Colour: ${receipt.variantName}, Quantity: ${receipt.metres} m, Estimate: ${formatINR(receipt.estimatedTotal)}. PIN: ${receipt.pinCode}. Please confirm price, stock and delivery.`
+    ? `Hello ALFY HOMES, my fabric order reference is ${receipt.orderCode} (Request ${receipt.requestCode}). Fabric: ${fabric.name} (${fabric.sku}), Colour: ${receipt.variantName}, Quantity: ${receipt.metres} m, Cloth Estimate: ${formatINR(receipt.estimatedTotal)}${
+        receiptLiningBd
+          ? `, Lining: ${receiptLiningBd.choiceLabel} (Qty: ${receiptLiningBd.quantityText}, Cost: ${receiptLiningBd.costText})`
+          : ''
+      }. PIN: ${receipt.pinCode}. Please confirm price, stock and delivery.`
     : '';
 
   return (
@@ -292,11 +354,43 @@ export function DirectOrderModal({
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-[#5C5852]">Estimated total</dt>
+                <dt className="text-[#5C5852]">Estimated cloth total</dt>
                 <dd className="font-mono font-medium text-[#2B2B2B] tabular-nums">
                   {formatINR(receipt.estimatedTotal)}
                 </dd>
               </div>
+              {receiptLiningBd && (
+                <>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[#5C5852]">Curtain lining</dt>
+                    <dd className="text-[#2B2B2B] text-right">
+                      {receiptLiningBd.choiceLabel}
+                      {receiptLiningBd.hasLining ? ` (${receiptLiningBd.stitchNote})` : ''}
+                    </dd>
+                  </div>
+                  {receiptLiningBd.hasLining && (
+                    <>
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-[#5C5852]">Lining quantity</dt>
+                        <dd className="font-mono text-[#2B2B2B]">
+                          {receiptLiningBd.quantityText}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-[#5C5852]">Lining cost</dt>
+                        <dd className="font-mono text-[#2B2B2B]">
+                          {receiptLiningBd.costText}
+                        </dd>
+                      </div>
+                      {receiptLiningBd.edgeLightNote && (
+                        <p className="text-[11px] text-[#7A1F32]">
+                          {receiptLiningBd.edgeLightNote}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
               <div className="flex justify-between gap-3">
                 <dt className="text-[#5C5852]">Delivery PIN</dt>
                 <dd className="font-mono text-[#2B2B2B]">{receipt.pinCode}</dd>
@@ -390,7 +484,7 @@ export function DirectOrderModal({
                   <span>Help me measure</span>
                 </button>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <input
                   id="direct-order-metres"
                   type="number"
@@ -403,13 +497,40 @@ export function DirectOrderModal({
                   className="w-28 bg-[#F7F2EA] border border-[#D9D1C4] px-3 py-2 text-sm font-mono tabular-nums text-[#2B2B2B] focus:outline-none focus:border-[#2B2B2B]"
                 />
                 <span className="text-xs font-mono text-[#5C5852] tabular-nums">
-                  Est. {formatINR(estimatedTotal)}
+                  Cloth Est. {formatINR(estimatedTotal)}
                 </span>
               </div>
+              {liningEligible && activeLiningBreakdown && activeLiningBreakdown.hasLining && (
+                <div className="mt-2 grid grid-cols-2 gap-2 text-xs bg-[#F7F2EA] border border-[#D9D1C4] px-3 py-2">
+                  <div>
+                    <span className="text-[#5C5852]">Lining qty: </span>
+                    <strong className="font-mono text-[#2B2B2B]">
+                      {activeLiningBreakdown.quantityText}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[#5C5852]">Lining cost: </span>
+                    <strong className="font-mono text-[#2B2B2B]">
+                      {activeLiningBreakdown.costText}
+                    </strong>
+                  </div>
+                </div>
+              )}
               <p className="mt-2 text-[11.5px] text-[#2B2B2B] bg-[#F7F2EA] border border-[#B08D57]/55 px-3 py-2 leading-relaxed">
                 {CURTAIN_ESTIMATE_DISCLAIMER}
               </p>
             </div>
+
+            {liningEligible && (
+              <CurtainLiningSelector
+                fabric={fabric}
+                category="curtains"
+                liningConfig={liningConfig}
+                value={liningChoice}
+                onChange={setLiningChoice}
+                compact
+              />
+            )}
 
             {/* Contact fields */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

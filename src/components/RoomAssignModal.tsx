@@ -3,13 +3,21 @@ import { Check, Plus, X } from 'lucide-react';
 import { formatINR } from '../data/fabrics';
 import { MAX_SWATCHES, SAVED_CATEGORY_OPTIONS } from '../lib/selectionRules';
 import {
+  LINING_CHOICE_LABELS,
+  buildLiningFieldsForCartOrOrder,
+  isLiningEligibleFabric,
+} from '../lib/lining';
+import {
   PRESET_PROJECT_ROOMS,
   SELECT_LATER_ROOM,
   type CartItemMode,
+  type CurtainLiningChoice,
   type Fabric,
+  type LiningConfig,
   type SavedItemCategory,
   type SavedItemIntent,
 } from '../types';
+import { CurtainLiningSelector } from './CurtainLiningSelector';
 import { FabricSwatch } from './FabricSwatch';
 
 interface RoomAssignModalProps {
@@ -19,6 +27,8 @@ interface RoomAssignModalProps {
   initialMode?: CartItemMode;
   initialMetres?: number;
   initialRoom?: string;
+  initialLiningChoice?: CurtainLiningChoice;
+  liningConfig?: LiningConfig;
   existingRooms: string[];
   currentSwatchCount?: number;
   onClose: () => void;
@@ -32,6 +42,11 @@ interface RoomAssignModalProps {
     measurementNeeded?: boolean;
     metres: number;
     note?: string;
+    liningChoice?: CurtainLiningChoice;
+    liningMetres?: number | null;
+    liningPricePerMetre?: number;
+    liningWidthCm?: number;
+    liningStitchingCharge?: number;
   }) => void;
 }
 
@@ -52,6 +67,8 @@ export function RoomAssignModal({
   initialMode,
   initialMetres = 4,
   initialRoom,
+  initialLiningChoice = 'none',
+  liningConfig,
   existingRooms,
   currentSwatchCount = 0,
   onClose,
@@ -60,6 +77,7 @@ export function RoomAssignModal({
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [category, setCategory] = useState<SavedItemCategory>('curtains');
   const [intent, setIntent] = useState<SavedItemIntent>('order');
+  const [liningChoice, setLiningChoice] = useState<CurtainLiningChoice>('none');
   const [measurementNeeded, setMeasurementNeeded] = useState(false);
   const [metresStr, setMetresStr] = useState(String(initialMetres || 4));
   const [selectedRoom, setSelectedRoom] = useState<string>('Living Room');
@@ -72,8 +90,14 @@ export function RoomAssignModal({
 
   useEffect(() => {
     if (!open || !fabric) return;
+    const defaultCategory = inferDefaultCategory(fabric, initialMode);
     setSelectedVariantId(initialVariantId || fabric.variants[0]?.id || '');
-    setCategory(inferDefaultCategory(fabric, initialMode));
+    setCategory(defaultCategory);
+    setLiningChoice(
+      isLiningEligibleFabric(fabric, defaultCategory)
+        ? initialLiningChoice
+        : 'none'
+    );
     const wantsSwatch = initialMode === 'swatch';
     if (wantsSwatch && currentSwatchCount < MAX_SWATCHES) {
       setIntent('swatch');
@@ -105,6 +129,7 @@ export function RoomAssignModal({
     initialMode,
     initialMetres,
     initialRoom,
+    initialLiningChoice,
     existingRooms,
     currentSwatchCount,
   ]);
@@ -137,6 +162,8 @@ export function RoomAssignModal({
     setIntent(next);
   };
 
+  const canAddLining = isLiningEligibleFabric(fabric, category);
+
   const handleConfirm = () => {
     const resolvedRoom = showNewRoomInput
       ? customRoomName.trim() || 'Other'
@@ -151,6 +178,11 @@ export function RoomAssignModal({
             ? 'upholstery'
             : 'curtains';
 
+    const liningFields =
+      intent === 'order' && canAddLining
+        ? buildLiningFieldsForCartOrOrder(liningChoice, liningConfig)
+        : {};
+
     onConfirm({
       room: resolvedRoom,
       fabric,
@@ -161,6 +193,7 @@ export function RoomAssignModal({
       measurementNeeded: intent === 'order' ? measurementNeeded : false,
       metres: intent === 'swatch' ? 0 : parsedMetres,
       note: note.trim() || undefined,
+      ...liningFields,
     });
     onClose();
   };
@@ -399,34 +432,47 @@ export function RoomAssignModal({
             )}
 
             {intent === 'order' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-1">
-                <label className="block">
-                  <span className="block text-xs text-[#5C5852] mb-1">
-                    Estimated metres
-                  </span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="200"
-                    value={metresStr}
-                    onChange={(e) => setMetresStr(e.target.value)}
-                    className="w-full bg-[#F7F2EA] border border-[#D9D1C4] px-3 py-2 text-sm font-mono tabular-nums text-[#2B2B2B]"
-                  />
-                </label>
-                <label className="flex items-start gap-2.5 pt-4 sm:pt-5 text-xs text-[#2B2B2B] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={measurementNeeded}
-                    onChange={(e) => setMeasurementNeeded(e.target.checked)}
-                    className="mt-0.5 accent-[#7A1F32]"
-                  />
-                  <span>
-                    Measurement needed
-                    <span className="block text-[11px] text-[#5C5852]">
-                      Order waits until site measurements are recorded
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                  <label className="block">
+                    <span className="block text-xs text-[#5C5852] mb-1">
+                      Estimated metres
                     </span>
-                  </span>
-                </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="200"
+                      value={metresStr}
+                      onChange={(e) => setMetresStr(e.target.value)}
+                      className="w-full bg-[#F7F2EA] border border-[#D9D1C4] px-3 py-2 text-sm font-mono tabular-nums text-[#2B2B2B]"
+                    />
+                  </label>
+                  <label className="flex items-start gap-2.5 pt-4 sm:pt-5 text-xs text-[#2B2B2B] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={measurementNeeded}
+                      onChange={(e) => setMeasurementNeeded(e.target.checked)}
+                      className="mt-0.5 accent-[#7A1F32]"
+                    />
+                    <span>
+                      Measurement needed
+                      <span className="block text-[11px] text-[#5C5852]">
+                        Order waits until site measurements are recorded
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                {canAddLining && (
+                  <CurtainLiningSelector
+                    fabric={fabric}
+                    category={category}
+                    liningConfig={liningConfig}
+                    value={liningChoice}
+                    onChange={setLiningChoice}
+                    compact
+                  />
+                )}
               </div>
             ) : (
               <p className="text-xs text-[#5C5852] bg-[#DDE2D5] border border-[#C6CEBC] px-3 py-2">
@@ -464,7 +510,11 @@ export function RoomAssignModal({
           >
             {intent === 'swatch'
               ? 'Save Swatch First to Room'
-              : `Save Order (${parsedMetres} m · ${formatINR(parsedMetres * fabric.pricePerMetre)})`}
+              : `Save Order (${parsedMetres} m · ${formatINR(parsedMetres * fabric.pricePerMetre)}${
+                  canAddLining && liningChoice !== 'none'
+                    ? ` + ${LINING_CHOICE_LABELS[liningChoice]}`
+                    : ''
+                })`}
           </button>
         </div>
       </div>

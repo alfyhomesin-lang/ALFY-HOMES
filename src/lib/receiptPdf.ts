@@ -5,8 +5,18 @@ import type {
   ConsultancyRoomSpec,
   ConsultancyServiceType,
   ConsultancySwatchSelection,
+  CurtainLiningChoice,
   Fabric,
+  LiningConfig,
 } from '../types';
+import { CURTAIN_ESTIMATE_DISCLAIMER } from './calculator';
+import {
+  LINING_STITCH_NOTE,
+  LINING_TO_BE_CONFIRMED,
+  buildLiningBreakdown,
+  isLiningEligibleItem,
+  summarizeOrderLiningStatus,
+} from './lining';
 import {
   getCategoryLabel,
   getItemCategory,
@@ -43,6 +53,11 @@ export interface FormalReceiptLineItem {
   pricePerMetre: number;
   measurementNeeded?: boolean;
   note?: string;
+  liningChoice?: CurtainLiningChoice;
+  liningMetres?: number | null;
+  liningPricePerMetre?: number;
+  liningWidthCm?: number;
+  liningStitchingCharge?: number;
 }
 
 export interface OrderReceiptPdfOptions {
@@ -58,6 +73,7 @@ export interface OrderReceiptPdfOptions {
   deliveryAddress: string;
   pinCode: string;
   items: FormalReceiptLineItem[];
+  liningConfig?: LiningConfig;
   subtotal: number;
   swatchCount?: number;
   swatchDeliveryLabel?: string;
@@ -128,19 +144,30 @@ function stampFooters(doc: jsPDF, label: string): void {
 }
 
 export function cartItemsToReceiptLines(items: CartItem[]): FormalReceiptLineItem[] {
-  return items.map((it) => ({
-    room: it.room?.trim() || 'Select Later',
-    usage: getCategoryLabel(getItemCategory(it)),
-    fabricName: it.fabricName,
-    fabricSku: it.fabricSku,
-    variantName: it.variantName,
-    variantHex: it.variantHex,
-    intent: getItemIntent(it),
-    metres: Math.max(0, Number(it.metres) || 0),
-    pricePerMetre: Math.max(0, Number(it.pricePerMetre) || 0),
-    measurementNeeded: Boolean(it.measurementNeeded),
-    note: it.note,
-  }));
+  return items.map((it) => {
+    const isCurtain =
+      getItemIntent(it) === 'order' &&
+      (isLiningEligibleItem(it) ||
+        (it.liningChoice && it.liningChoice !== 'none'));
+    return {
+      room: it.room?.trim() || 'Select Later',
+      usage: getCategoryLabel(getItemCategory(it)),
+      fabricName: it.fabricName,
+      fabricSku: it.fabricSku,
+      variantName: it.variantName,
+      variantHex: it.variantHex,
+      intent: getItemIntent(it),
+      metres: Math.max(0, Number(it.metres) || 0),
+      pricePerMetre: Math.max(0, Number(it.pricePerMetre) || 0),
+      measurementNeeded: Boolean(it.measurementNeeded),
+      note: it.note,
+      liningChoice: isCurtain ? (it.liningChoice ?? 'none') : undefined,
+      liningMetres: isCurtain ? it.liningMetres : undefined,
+      liningPricePerMetre: isCurtain ? it.liningPricePerMetre : undefined,
+      liningWidthCm: isCurtain ? it.liningWidthCm : undefined,
+      liningStitchingCharge: isCurtain ? it.liningStitchingCharge : undefined,
+    };
+  });
 }
 
 export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
@@ -157,6 +184,7 @@ export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
     deliveryAddress,
     pinCode,
     items,
+    liningConfig,
     subtotal,
     swatchCount = 0,
     swatchDeliveryLabel,
@@ -358,6 +386,18 @@ export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
       .filter(Boolean)
       .join('  |  ');
 
+    const liningBd =
+      item.intent === 'order' && item.liningChoice !== undefined
+        ? buildLiningBreakdown(item, liningConfig)
+        : null;
+    const liningText = liningBd
+      ? liningBd.hasLining
+        ? `Lining: ${liningBd.choiceLabel} (${LINING_STITCH_NOTE}) | Qty: ${liningBd.quantityText} | Cost: ${liningBd.costText}${
+            liningBd.edgeLightNote ? ` | ${liningBd.edgeLightNote}` : ''
+          }`
+        : `Lining: ${liningBd.choiceLabel}`
+      : '';
+
     const nameLines = doc.splitTextToSize(
       item.fabricName,
       col.fabric.w - 11
@@ -366,6 +406,9 @@ export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
       subDetails,
       col.fabric.w - 11
     ) as string[];
+    const liningLines = liningText
+      ? (doc.splitTextToSize(liningText, col.fabric.w - 11) as string[])
+      : [];
     const roomLines = doc.splitTextToSize(
       item.room || 'Direct Order',
       col.room.w - 3.5
@@ -379,7 +422,7 @@ export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
       : [];
 
     const maxLines = Math.max(
-      nameLines.length + detailLines.length + noteLines.length,
+      nameLines.length + detailLines.length + liningLines.length + noteLines.length,
       roomLines.length,
       usageLines.length,
       2
@@ -437,6 +480,11 @@ export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
     doc.setTextColor(...MUTED);
     doc.text(detailLines, fabX, fabY);
     fabY += detailLines.length * 3.6;
+    if (liningLines.length > 0) {
+      doc.setTextColor(...CHARCOAL);
+      doc.text(liningLines, fabX, fabY);
+      fabY += liningLines.length * 3.6;
+    }
     if (noteLines.length > 0) {
       doc.setTextColor(...WINE);
       doc.text(noteLines, fabX, fabY);
@@ -507,7 +555,11 @@ export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
   });
 
   // Grand Total Band
-  if (y + 38 > pageHeight - 16) {
+  const liningSummary = summarizeOrderLiningStatus(
+    items.filter((i) => i.intent === 'order'),
+    liningConfig
+  );
+  if (y + (liningSummary.hasAnyLining ? 52 : 42) > pageHeight - 16) {
     doc.addPage();
     y = 18;
   }
@@ -521,7 +573,7 @@ export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
   doc.setFontSize(8.5);
   doc.setTextColor(...CHARCOAL);
   doc.text(
-    `ESTIMATED TOTAL (${items.length} Item${items.length === 1 ? '' : 's'})`,
+    `ESTIMATED CLOTH TOTAL (${items.length} Item${items.length === 1 ? '' : 's'})`,
     marginX + 3,
     y + 6.4
   );
@@ -538,13 +590,52 @@ export function downloadOrderReceiptPdf(options: OrderReceiptPdfOptions): void {
     y + 6.4,
     { align: 'right' }
   );
-  y += 14;
+  y += 10;
+
+  if (liningSummary.hasAnyLining) {
+    doc.setFillColor(...CARD_BG);
+    doc.setDrawColor(...BORDER);
+    doc.setLineWidth(0.25);
+    doc.rect(marginX, y, contentWidth, 9, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...CHARCOAL);
+    doc.text(
+      'CURTAIN LINING (STITCHED TO CURTAIN)',
+      marginX + 3,
+      y + 5.8
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...MUTED);
+    doc.text(
+      liningSummary.hasUnconfirmedLining
+        ? LINING_TO_BE_CONFIRMED
+        : 'Measured',
+      col.qty.x + col.qty.w - 2,
+      y + 5.8,
+      { align: 'right' }
+    );
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...CHARCOAL);
+    doc.text(
+      liningSummary.hasUnconfirmedLining
+        ? LINING_TO_BE_CONFIRMED
+        : formatPdfCurrency(liningSummary.confirmedLiningSubtotal),
+      col.amount.x + col.amount.w - 2,
+      y + 5.8,
+      { align: 'right' }
+    );
+    y += 9;
+  }
+
+  y += 4;
 
   // Notes & Payment Confirmation Box
   doc.setFillColor(...SAGE);
   doc.setDrawColor(...BORDER);
   doc.setLineWidth(0.25);
   const statusNotes: string[] = [
+    CURTAIN_ESTIMATE_DISCLAIMER,
     'Confirmation Notice: We will confirm price, stock, and delivery before you pay. No online payment has been collected.',
   ];
   if (measurementNeeded) {

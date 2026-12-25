@@ -20,6 +20,12 @@ import {
   canTransitionOrderStatus,
   isOrderWaitingForMeasurement,
 } from '../../lib/selectionRules';
+import {
+  LINING_TO_BE_CONFIRMED,
+  buildLiningBreakdown,
+  isLiningEligibleItem,
+  summarizeOrderLiningStatus,
+} from '../../lib/lining';
 import type {
   ConsultancyBooking,
   ConsultancyStatus,
@@ -27,6 +33,7 @@ import type {
   CustomerRequestStatus,
   Fabric,
   FabricOrder,
+  LiningConfig,
   OrderStatus,
   RequestInternalEntry,
   RequestPriority,
@@ -85,6 +92,7 @@ interface StaffInboxDrawerProps {
   linkedOrder?: FabricOrder | null;
   linkedSwatch?: SwatchRequest | null;
   fabrics?: Fabric[];
+  liningConfig?: LiningConfig;
   currentStaff: StaffMember;
   staffMembers: StaffMember[];
   onClose: () => void;
@@ -98,6 +106,7 @@ export function StaffInboxDrawer({
   linkedOrder = null,
   linkedSwatch = null,
   fabrics = [],
+  liningConfig,
   currentStaff,
   staffMembers,
   onClose,
@@ -570,8 +579,23 @@ export function StaffInboxDrawer({
                         Order Status · {linkedOrder.orderCode}
                       </p>
                       <p className="text-xs font-mono text-[#111111] mt-0.5">
-                        {formatINR(linkedOrder.subtotal)} · {linkedOrder.items.length} item{linkedOrder.items.length === 1 ? '' : 's'}
+                        Cloth {formatINR(linkedOrder.subtotal)} · {linkedOrder.items.length} item{linkedOrder.items.length === 1 ? '' : 's'}
                       </p>
+                      {(() => {
+                        const lSum = summarizeOrderLiningStatus(
+                          linkedOrder.items,
+                          liningConfig
+                        );
+                        if (!lSum.hasAnyLining) return null;
+                        return (
+                          <p className="text-[11px] font-mono text-[#555555] mt-0.5">
+                            Lining:{' '}
+                            {lSum.hasUnconfirmedLining
+                              ? LINING_TO_BE_CONFIRMED
+                              : formatINR(lSum.confirmedLiningSubtotal)}
+                          </p>
+                        );
+                      })()}
                     </div>
                     {isOrderWaitingForMeasurement(linkedOrder) && (
                       <span className="px-2 py-0.5 text-[10px] font-mono bg-[#F7ECEE] text-[#7A1F32] border border-[#D8B4BC]">
@@ -584,6 +608,44 @@ export function StaffInboxDrawer({
                       </span>
                     )}
                   </div>
+
+                  {linkedOrder.items.some((it) => {
+                    const fab = fabrics.find((f) => f.id === it.fabricId);
+                    return (
+                      it.mode !== 'swatch' &&
+                      (isLiningEligibleItem(it, fab) || Boolean(it.liningChoice))
+                    );
+                  }) && (
+                    <div className="bg-white border border-[#EAEAEA] p-2.5 space-y-1 text-[11px]">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#555555]">
+                        Curtain Lining Breakdown
+                      </p>
+                      {linkedOrder.items.map((it, idx) => {
+                        const fab = fabrics.find((f) => f.id === it.fabricId);
+                        if (
+                          it.mode === 'swatch' ||
+                          (!isLiningEligibleItem(it, fab) && !it.liningChoice)
+                        ) {
+                          return null;
+                        }
+                        const bd = buildLiningBreakdown(it, liningConfig);
+                        return (
+                          <div key={`${it.fabricId}-${idx}`} className="text-[#111111]">
+                            <span>
+                              {it.fabricName} ({it.room}):{' '}
+                              <strong>{bd.choiceLabel}</strong>
+                            </span>
+                            {bd.hasLining && (
+                              <span className="text-[#555555] font-mono">
+                                {' '}
+                                · Qty {bd.quantityText} · {bd.costText}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <label className="block">
                     <span className="block text-[11px] text-[#555555] mb-1">

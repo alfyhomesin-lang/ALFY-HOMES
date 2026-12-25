@@ -1720,7 +1720,7 @@ export function recommendFabrics(
 
   // Priority B: Same fabric category / look, closely related technique or pattern
   for (const f of eligibleStrict) {
-    if (simIds.has(f.id) || similarAlternatives.length >= 6) break;
+    if (simIds.has(f.id)) continue;
     if (usage === 'upholstery' || usage === 'light-upholstery') {
       if (query.fabricCategory && query.fabricCategory !== 'no-preference' && getFabricCategory(f) === query.fabricCategory) {
         const { variant } = pickBestVariantForColours(f, wantedColours);
@@ -1741,9 +1741,9 @@ export function recommendFabrics(
   }
 
   // Priority C: If upholstery had zero in category, surface close light-decorative options clearly marked
-  if (usage === 'upholstery' && bestMatches.length === 0 && similarAlternatives.length < 4) {
+  if (usage === 'upholstery' && bestMatches.length === 0) {
     for (const f of eligibleBroad) {
-      if (simIds.has(f.id) || similarAlternatives.length >= 6) break;
+      if (simIds.has(f.id)) continue;
       if (matchesCategory(f) && matchesTechnique(f)) {
         const { variant } = pickBestVariantForColours(f, wantedColours);
         addAlt(
@@ -1761,7 +1761,6 @@ export function recommendFabrics(
 
   const discoverCandidates = eligibleStrict.filter((f) => !usedIds.has(f.id));
   // Prefer a varied mix of fabric categories & styles within budget if possible
-  const seenCategories = new Set<string>();
   const prioritized = [...discoverCandidates].sort((a, b) => {
     const aBudget = matchesBudget(a.pricePerMetre, strictBudget) ? 1 : 0;
     const bBudget = matchesBudget(b.pricePerMetre, strictBudget) ? 1 : 0;
@@ -1770,10 +1769,7 @@ export function recommendFabrics(
   });
 
   for (const f of prioritized) {
-    if (discoverNew.length >= 4) break;
     const cat = getFabricCategory(f);
-    if (seenCategories.has(cat) && prioritized.length > 6) continue;
-    seenCategories.add(cat);
     const { variant } = pickBestVariantForColours(f, wantedColours);
     const catLabel =
       taxonomy.fabricTypes.find((t) => t.id === cat)?.label ?? cat;
@@ -1787,7 +1783,7 @@ export function recommendFabrics(
 
   return {
     bestMatches,
-    similarAlternatives: similarAlternatives.slice(0, 6),
+    similarAlternatives,
     discoverNew,
     strictBudgetMissed,
     strictBudgetLabel: strictBudget ? budgetSpec?.label : undefined,

@@ -17,13 +17,21 @@ import {
   getItemCategory,
   getItemIntent,
 } from '../lib/selectionRules';
+import {
+  buildLiningBreakdown,
+  isLiningEligibleItem,
+  normalizeLiningChoice,
+} from '../lib/lining';
 import { downloadSelectionSheetPdf } from '../lib/selectionSheetPdf';
 import {
   PRESET_PROJECT_ROOMS,
   type CartItem,
+  type CurtainLiningChoice,
   type Fabric,
+  type LiningConfig,
   type SavedItemIntent,
 } from '../types';
+import { CurtainLiningSelector } from './CurtainLiningSelector';
 import { FabricSwatch } from './FabricSwatch';
 
 interface MyRoomsPageProps {
@@ -31,11 +39,13 @@ interface MyRoomsPageProps {
   cartItems: CartItem[];
   visitFabricIds: string[];
   allFabrics: Fabric[];
+  liningConfig?: LiningConfig;
   onAddRoom: (roomName: string) => void;
   onRemoveRoom: (roomName: string) => void;
   onRemoveCartItem: (itemId: string) => void;
   onUpdateItemIntent: (itemId: string, nextIntent: SavedItemIntent) => { ok: boolean; message?: string };
   onUpdateMetres: (itemId: string, nextMetres: number) => void;
+  onUpdateItemLining: (itemId: string, nextChoice: CurtainLiningChoice) => void;
   onToggleMeasurementNeeded: (itemId: string, needed: boolean) => void;
   onRemoveVisitFabric: (fabricId: string) => void;
   onBrowseForRoom: (roomName: string) => void;
@@ -49,11 +59,13 @@ export function MyRoomsPage({
   cartItems,
   visitFabricIds,
   allFabrics,
+  liningConfig,
   onAddRoom,
   onRemoveRoom,
   onRemoveCartItem,
   onUpdateItemIntent,
   onUpdateMetres,
+  onUpdateItemLining,
   onToggleMeasurementNeeded,
   onRemoveVisitFabric,
   onBrowseForRoom,
@@ -127,6 +139,7 @@ export function MyRoomsPage({
     downloadSelectionSheetPdf({
       items: cartItems,
       projectRooms: allRooms,
+      liningConfig,
     });
   };
 
@@ -296,6 +309,13 @@ export function MyRoomsPage({
                       {items.map((item) => {
                         const intent = getItemIntent(item);
                         const categoryLabel = getCategoryLabel(getItemCategory(item));
+                        const sourceFabric = allFabrics.find((f) => f.id === item.fabricId);
+                        const showLining =
+                          intent === 'order' &&
+                          isLiningEligibleItem(item, sourceFabric);
+                        const liningBd = showLining
+                          ? buildLiningBreakdown(item, liningConfig)
+                          : null;
                         return (
                           <div
                             key={item.id}
@@ -345,6 +365,11 @@ export function MyRoomsPage({
                                       ? 'Swatch first (12 × 12 cm cutting)'
                                       : `${item.metres} m · ${formatINR(item.metres * item.pricePerMetre)} (${formatINR(item.pricePerMetre)}/m)`}
                                   </p>
+                                  {liningBd && liningBd.hasLining && (
+                                    <p className="text-[11px] text-[#2B2B2B] mt-1">
+                                      Lining: <strong>{liningBd.choiceLabel}</strong> · Qty: {liningBd.quantityText} · Cost: {liningBd.costText}
+                                    </p>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -412,6 +437,21 @@ export function MyRoomsPage({
                                 </div>
                               )}
                             </div>
+
+                            {showLining && (
+                              <CurtainLiningSelector
+                                fabric={sourceFabric}
+                                category={getItemCategory(item)}
+                                liningConfig={liningConfig}
+                                value={normalizeLiningChoice(item.liningChoice)}
+                                onChange={(choice) => onUpdateItemLining(item.id, choice)}
+                                liningMetres={item.liningMetres}
+                                liningPricePerMetre={item.liningPricePerMetre}
+                                liningWidthCm={item.liningWidthCm}
+                                liningStitchingCharge={item.liningStitchingCharge}
+                                compact
+                              />
+                            )}
                           </div>
                         );
                       })}

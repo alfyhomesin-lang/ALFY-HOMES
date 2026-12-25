@@ -220,6 +220,8 @@ export interface Fabric {
   descriptionDraft?: string;
   descriptionApproved?: boolean;
   isSample?: boolean;
+  /** Non-sheer curtain fabrics: whether lining options are enabled (default true when undefined) */
+  liningAllowed?: boolean;
 }
 
 export const MAX_FABRIC_PHOTOS = 8;
@@ -291,6 +293,21 @@ export interface CoverObjectItem {
   storagePath?: string;
 }
 
+export type CurtainLiningChoice = 'none' | 'semi-blackout' | 'blackout-100';
+
+export interface LiningOptionConfig {
+  enabled: boolean;
+  pricePerMetre: number;
+  widthCm: number;
+  stitchingCharge: number;
+}
+
+export interface LiningConfig {
+  available: boolean;
+  'semi-blackout': LiningOptionConfig;
+  'blackout-100': LiningOptionConfig;
+}
+
 export interface HeroConfig {
   eyebrow: string;
   headline: string;
@@ -305,6 +322,7 @@ export interface HeroConfig {
   editorialImages?: HeroEditorialImages;
   coverObjects?: CoverObjectItem[];
   wideCurtainMultiplier?: number;
+  liningConfig?: LiningConfig;
   updatedAt?: string;
 }
 
@@ -332,6 +350,11 @@ export interface CartItem {
   intent?: SavedItemIntent; // defaults to 'order' (or 'swatch' for legacy mode === 'swatch')
   measurementNeeded?: boolean; // for order items waiting on measurements
   metres: number; // 0 for swatch only
+  liningChoice?: CurtainLiningChoice;
+  liningMetres?: number | null;
+  liningPricePerMetre?: number;
+  liningWidthCm?: number;
+  liningStitchingCharge?: number;
   note?: string;
   addedAt: string;
 }
@@ -663,6 +686,11 @@ export interface OrderRoomGroup {
     measurementNeeded?: boolean;
     metres: number;
     pricePerMetre: number;
+    liningChoice?: CurtainLiningChoice;
+    liningMetres?: number | null;
+    liningPricePerMetre?: number;
+    liningWidthCm?: number;
+    liningStitchingCharge?: number;
     note?: string;
   }[];
 }
@@ -678,6 +706,11 @@ export interface OrderLineItem {
   measurementNeeded?: boolean;
   metres: number;
   pricePerMetre: number;
+  liningChoice?: CurtainLiningChoice;
+  liningMetres?: number | null;
+  liningPricePerMetre?: number;
+  liningWidthCm?: number;
+  liningStitchingCharge?: number;
   room: string;
   note?: string;
 }
@@ -741,6 +774,7 @@ export interface FabricOverride {
   patternRepeat?: string;
   descriptionDraft?: string;
   descriptionApproved?: boolean;
+  liningAllowed?: boolean;
 }
 
 export interface CustomerAccount {
@@ -798,7 +832,13 @@ export interface CollectionFilters {
   weave?: WeavePattern | 'all';
   priceRange?: 'all' | 'under-800' | '800-1500' | '1500-2200' | 'above-2200';
   widthTier?: 'all' | 'standard' | 'wide';
-  performance?: 'all' | 'easy-care' | 'blackout' | 'high-martindale';
+  performance?:
+    | 'all'
+    | 'easy-care'
+    | 'blackout'
+    | 'high-martindale'
+    | 'pet-friendly'
+    | 'stain-resistant';
   collectionTag?: string | 'all';
 }
 

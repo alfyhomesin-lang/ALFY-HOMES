@@ -7,19 +7,44 @@ import {
   Package,
 } from 'lucide-react';
 import { formatINR } from '../data/fabrics';
+import { CURTAIN_ESTIMATE_DISCLAIMER } from '../lib/calculator';
+import {
+  LINING_CHOICE_LABELS,
+  buildLiningBreakdown,
+  canEditOrderLining,
+  isLiningEligibleItem,
+  isLiningOptionAvailable,
+  normalizeLiningChoice,
+} from '../lib/lining';
 import type {
   ConsultancyBooking,
+  CurtainLiningChoice,
+  Fabric,
   FabricOrder,
+  LiningConfig,
   PageRoute,
 } from '../types';
+
+const LINING_CHOICES: CurtainLiningChoice[] = [
+  'none',
+  'semi-blackout',
+  'blackout-100',
+];
 
 interface AccountPageProps {
   firebaseUser: User | null;
   authError?: string | null;
   cartCount: number;
   visitCount?: number;
+  allFabrics?: Fabric[];
+  liningConfig?: LiningConfig;
   customerConsultancies: ConsultancyBooking[];
   customerOrders: FabricOrder[];
+  onUpdateOrderLining?: (
+    order: FabricOrder,
+    matcher: { roomName?: string; fabricId: string; variantName?: string },
+    patch: { liningChoice: CurtainLiningChoice }
+  ) => Promise<void>;
   onGoogleSignIn: () => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
   onNavigate: (route: PageRoute) => void;
@@ -30,8 +55,11 @@ export function AccountPage({
   authError,
   cartCount,
   visitCount = 0,
+  allFabrics = [],
+  liningConfig,
   customerConsultancies,
   customerOrders,
+  onUpdateOrderLining,
   onGoogleSignIn,
   onGoogleSignOut,
   onNavigate,
@@ -39,6 +67,12 @@ export function AccountPage({
   const [accountSection, setAccountSection] = useState<
     'orders' | 'consultations'
   >('orders');
+  const [liningBusyKey, setLiningBusyKey] = useState<string | null>(null);
+  const [liningFeedback, setLiningFeedback] = useState<{
+    orderId: string;
+    tone: 'error' | 'success';
+    text: string;
+  } | null>(null);
 
   if (firebaseUser) {
     const displayName = firebaseUser.displayName || 'Guest';
@@ -174,7 +208,11 @@ export function AccountPage({
                 </p>
               </div>
             ) : (
-              customerOrders.map((ord) => (
+              customerOrders.map((ord) => {
+                const editableLining = canEditOrderLining(ord.status);
+                const feedbackForOrder =
+                  liningFeedback?.orderId === ord.id ? liningFeedback : null;
+                return (
                 <article
                   key={ord.id}
                   className="bg-[#FBF8F3] border border-[#D9D1C4] p-5 sm:p-6 space-y-4"
@@ -214,35 +252,157 @@ export function AccountPage({
                               : 'Swatch cutting'}
                           </span>
                         </div>
-                        <ul className="space-y-1 text-xs text-[#5C5852]">
-                          {grp.items.map((it, idx) => (
-                            <li
-                              key={`${it.fabricId}-${idx}`}
-                              className="flex justify-between gap-2"
-                            >
-                              <span>
-                                {it.fabricName} ({it.variantName}) ·{' '}
-                                {it.mode === 'swatch'
-                                  ? 'Swatch cutting'
-                                  : `${it.metres} m (${it.mode})`}
-                              </span>
-                              <span className="font-mono text-[#2B2B2B]">
-                                {it.mode === 'swatch'
-                                  ? 'Swatch'
-                                  : formatINR(it.metres * it.pricePerMetre)}
-                              </span>
-                            </li>
-                          ))}
+                        <ul className="space-y-2.5 text-xs text-[#5C5852]">
+                          {grp.items.map((it, idx) => {
+                            const fab = allFabrics.find((f) => f.id === it.fabricId);
+                            const eligible =
+                              it.mode !== 'swatch' &&
+                              (isLiningEligibleItem(it, fab) ||
+                                Boolean(it.liningChoice));
+                            const bd = eligible
+                              ? buildLiningBreakdown(it, liningConfig)
+                              : null;
+                            const activeChoice = normalizeLiningChoice(
+                              it.liningChoice
+                            );
+                            const itemKey = `${ord.id}-${grp.roomName}-${it.fabricId}-${idx}`;
+                            const isBusy = liningBusyKey === itemKey;
+
+                            return (
+                              <li key={`${it.fabricId}-${idx}`} className="space-y-1.5">
+                                <div className="flex justify-between gap-2">
+                                  <span>
+                                    {it.fabricName} ({it.variantName}) ·{' '}
+                                    {it.mode === 'swatch'
+                                      ? 'Swatch cutting'
+                                      : `${it.metres} m (${it.mode})`}
+                                  </span>
+                                  <span className="font-mono text-[#2B2B2B]">
+                                    {it.mode === 'swatch'
+                                      ? 'Swatch'
+                                      : formatINR(it.metres * it.pricePerMetre)}
+                                  </span>
+                                </div>
+
+                                {bd && (
+                                  <div className="border-l-2 border-[#B08D57]/55 pl-2.5 py-0.5 text-[11px] space-y-1">
+                                    <p className="text-[#2B2B2B]">
+                                      <span className="font-medium">
+                                        Lining: {bd.choiceLabel}
+                                      </span>{' '}
+                                      <span className="text-[#5C5852]">
+                                        ({bd.stitchNote})
+                                      </span>
+                                    </p>
+                                    {bd.hasLining && (
+                                      <p className="text-[#5C5852] font-mono tabular-nums">
+                                        Lining qty: {bd.quantityText} · Lining cost:{' '}
+                                        {bd.costText}
+                                      </p>
+                                    )}
+                                    {bd.edgeLightNote && (
+                                      <p className="text-[#7A1F32]">
+                                        {bd.edgeLightNote}
+                                      </p>
+                                    )}
+
+                                    {editableLining && onUpdateOrderLining ? (
+                                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                        <span className="text-[10.5px] font-mono uppercase text-[#5C5852]">
+                                          Change lining:
+                                        </span>
+                                        {LINING_CHOICES.map((opt) => {
+                                          const selected = activeChoice === opt;
+                                          const avail = isLiningOptionAvailable(
+                                            opt,
+                                            liningConfig
+                                          );
+                                          if (!avail && !selected) return null;
+                                          return (
+                                            <button
+                                              key={opt}
+                                              type="button"
+                                              disabled={isBusy || selected}
+                                              onClick={async () => {
+                                                setLiningBusyKey(itemKey);
+                                                setLiningFeedback(null);
+                                                try {
+                                                  await onUpdateOrderLining(
+                                                    ord,
+                                                    {
+                                                      roomName: grp.roomName,
+                                                      fabricId: it.fabricId,
+                                                      variantName: it.variantName,
+                                                    },
+                                                    { liningChoice: opt }
+                                                  );
+                                                  setLiningFeedback({
+                                                    orderId: ord.id,
+                                                    tone: 'success',
+                                                    text: `Updated lining to ${LINING_CHOICE_LABELS[opt]}.`,
+                                                  });
+                                                } catch (err) {
+                                                  setLiningFeedback({
+                                                    orderId: ord.id,
+                                                    tone: 'error',
+                                                    text:
+                                                      err instanceof Error
+                                                        ? err.message
+                                                        : 'Could not update lining right now.',
+                                                  });
+                                                } finally {
+                                                  setLiningBusyKey(null);
+                                                }
+                                              }}
+                                              className={`px-2 py-0.5 text-[10.5px] border transition-colors ${
+                                                selected
+                                                  ? 'bg-[#2B2B2B] text-[#F7F2EA] border-[#2B2B2B]'
+                                                  : 'bg-[#FBF8F3] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B] cursor-pointer'
+                                              } disabled:opacity-60`}
+                                            >
+                                              {LINING_CHOICE_LABELS[opt]}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    ) : (
+                                      <p className="text-[10.5px] text-[#6D6A65] font-mono">
+                                        Lining locked — order is {ord.status.toLowerCase()}.
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     ))}
                   </div>
 
+                  {feedbackForOrder && (
+                    <p
+                      role="status"
+                      className={`text-xs px-3 py-2 border ${
+                        feedbackForOrder.tone === 'error'
+                          ? 'bg-[#F7ECEE] border-[#D8B4BC] text-[#7A1F32]'
+                          : 'bg-[#DDE2D5]/70 border-[#C6CEBC] text-[#2B2B2B]'
+                      }`}
+                    >
+                      {feedbackForOrder.text}
+                    </p>
+                  )}
+
+                  <p className="text-[11px] text-[#5C5852] leading-relaxed border-t border-[#D9D1C4]/70 pt-2.5">
+                    {CURTAIN_ESTIMATE_DISCLAIMER}
+                  </p>
+
                   <p className="text-xs text-[#5C5852]">
                     Delivery: {ord.deliveryAddress} · PIN {ord.pinCode}
                   </p>
                 </article>
-              ))
+                );
+              })
             )}
           </div>
         )}

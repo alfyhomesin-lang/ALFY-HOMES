@@ -25,14 +25,21 @@ import {
   resolveFabricGalleryPhotos,
 } from '../lib/fabricCopy';
 import { subscribeFabricPhotos } from '../lib/firestoreService';
+import {
+  buildLiningFieldsForCartOrOrder,
+  isLiningEligibleFabric,
+} from '../lib/lining';
 import type {
   CartItemMode,
   ContactDetails,
+  CurtainLiningChoice,
   CustomerSession,
   Fabric,
   FabricPhoto,
+  LiningConfig,
 } from '../types';
 import { CurtainCalculatorSection } from './CurtainCalculatorSection';
+import { CurtainLiningSelector } from './CurtainLiningSelector';
 import { DirectOrderModal } from './DirectOrderModal';
 import { FabricSwatch, type SwatchView } from './FabricSwatch';
 
@@ -54,15 +61,22 @@ interface FabricDetailPageProps {
     mode: CartItemMode;
     metres: number;
     note?: string;
+    liningChoice?: CurtainLiningChoice;
+    liningMetres?: number | null;
+    liningPricePerMetre?: number;
+    liningWidthCm?: number;
+    liningStitchingCharge?: number;
   }) => void;
   onRequestRoomAdd?: (
     fabric: Fabric,
     variantId: string,
-    defaultMode?: CartItemMode
+    defaultMode?: CartItemMode,
+    initialLiningChoice?: CurtainLiningChoice
   ) => void;
   onBookConsultancy: (fabricId: string) => void;
   onCalculateMetres?: (fabricId: string) => void;
   wideCurtainMultiplier?: number;
+  liningConfig?: LiningConfig;
   initialOrderMetres?: number | null;
   openOrderModalTrigger?: boolean;
   onOrderModalTriggerConsumed?: () => void;
@@ -89,6 +103,7 @@ export function FabricDetailPage({
   onBookConsultancy,
   onCalculateMetres,
   wideCurtainMultiplier,
+  liningConfig,
   initialOrderMetres,
   openOrderModalTrigger,
   onOrderModalTriggerConsumed,
@@ -107,6 +122,7 @@ export function FabricDetailPage({
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zoomedIn, setZoomedIn] = useState(false);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [liningChoice, setLiningChoice] = useState<CurtainLiningChoice>('none');
   const [localCalculatedMetres, setLocalCalculatedMetres] = useState<number | null>(
     null
   );
@@ -132,6 +148,7 @@ export function FabricDetailPage({
     setZoomOpen(false);
     setZoomedIn(false);
     setOrderModalOpen(false);
+    setLiningChoice('none');
     setLocalCalculatedMetres(null);
     setSecondaryNotice(null);
   }, [fabric]);
@@ -248,6 +265,7 @@ export function FabricDetailPage({
     Boolean(
       fabric.applications?.some((app) => app === 'curtains' || app === 'sheers')
     );
+  const isLiningEligible = isLiningEligibleFabric(fabric, 'curtains');
 
   const stepPhoto = (delta: -1 | 1) => {
     if (displayedPhotos.length <= 1) return;
@@ -295,7 +313,12 @@ export function FabricDetailPage({
 
   const handleAddToRoom = () => {
     if (onRequestRoomAdd) {
-      onRequestRoomAdd(fabric, variant.id);
+      onRequestRoomAdd(
+        fabric,
+        variant.id,
+        undefined,
+        isLiningEligible ? liningChoice : undefined
+      );
       return;
     }
     const defaultMode: CartItemMode =
@@ -304,12 +327,16 @@ export function FabricDetailPage({
         : fabric.use === 'upholstery'
           ? 'upholstery'
           : 'curtains';
+    const liningFields = isLiningEligible
+      ? buildLiningFieldsForCartOrOrder(liningChoice, liningConfig)
+      : {};
     onAddToCart({
       room: 'Living Room',
       fabric,
       variantId: variant.id,
       mode: defaultMode,
       metres: 5,
+      ...liningFields,
     });
     setSecondaryNotice(`Added to Living Room in cart`);
   };
@@ -587,6 +614,17 @@ export function FabricDetailPage({
             <p className="text-sm sm:text-[15px] text-[#3B3935] leading-relaxed">
               {descriptionText}
             </p>
+          )}
+
+          {/* Curtain lining option for eligible non-sheer curtain fabrics */}
+          {isLiningEligible && (
+            <CurtainLiningSelector
+              fabric={fabric}
+              category="curtains"
+              liningConfig={liningConfig}
+              value={liningChoice}
+              onChange={setLiningChoice}
+            />
           )}
 
           {/* 4. Two Main Buttons + Two Smaller Secondary Actions */}
@@ -871,6 +909,8 @@ export function FabricDetailPage({
         fabric={fabric}
         initialVariantId={variant.id}
         initialMetres={localCalculatedMetres ?? initialOrderMetres}
+        initialLiningChoice={isLiningEligible ? liningChoice : 'none'}
+        liningConfig={liningConfig}
         session={session}
         savedContact={savedContact}
         onClose={() => setOrderModalOpen(false)}

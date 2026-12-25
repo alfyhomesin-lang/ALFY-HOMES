@@ -1,5 +1,13 @@
 import { jsPDF } from 'jspdf';
-import type { CartItem } from '../types';
+import type { CartItem, LiningConfig } from '../types';
+import { CURTAIN_ESTIMATE_DISCLAIMER } from './calculator';
+import {
+  LINING_STITCH_NOTE,
+  LINING_TO_BE_CONFIRMED,
+  buildLiningBreakdown,
+  isLiningEligibleItem,
+  summarizeOrderLiningStatus,
+} from './lining';
 import {
   MAX_SWATCHES,
   countSwatchItems,
@@ -12,6 +20,7 @@ import {
 export interface SelectionSheetPdfOptions {
   items: CartItem[];
   projectRooms?: string[];
+  liningConfig?: LiningConfig;
   customerName?: string;
   phone?: string;
   referenceCode?: string;
@@ -45,6 +54,7 @@ export function downloadSelectionSheetPdf(
   const {
     items,
     projectRooms = [],
+    liningConfig,
     customerName,
     phone,
     referenceCode,
@@ -292,6 +302,13 @@ export function downloadSelectionSheetPdf(
         serialNumber += 1;
         const intent = getItemIntent(item);
         const usageLabel = getCategoryLabel(getItemCategory(item));
+        const showLining =
+          intent === 'order' &&
+          (isLiningEligibleItem(item) ||
+            (item.liningChoice && item.liningChoice !== 'none'));
+        const liningBd = showLining
+          ? buildLiningBreakdown(item, liningConfig)
+          : null;
 
         const subDetails = [
           item.fabricSku ? `Code: ${item.fabricSku}` : '',
@@ -301,6 +318,14 @@ export function downloadSelectionSheetPdf(
           .filter(Boolean)
           .join('  |  ');
 
+        const liningSummaryText = liningBd
+          ? liningBd.hasLining
+            ? `Lining: ${liningBd.choiceLabel} (${LINING_STITCH_NOTE}) | Qty: ${liningBd.quantityText} | Lining cost: ${liningBd.costText}${
+                liningBd.edgeLightNote ? ` | ${liningBd.edgeLightNote}` : ''
+              }`
+            : `Lining: ${liningBd.choiceLabel}`
+          : '';
+
         const nameLines = doc.splitTextToSize(
           item.fabricName,
           col.fabric.w - 11
@@ -309,6 +334,9 @@ export function downloadSelectionSheetPdf(
           subDetails,
           col.fabric.w - 11
         ) as string[];
+        const liningLines = liningSummaryText
+          ? (doc.splitTextToSize(liningSummaryText, col.fabric.w - 11) as string[])
+          : [];
         const noteLines = item.note
           ? (doc.splitTextToSize(
               `Note: ${item.note}`,
@@ -325,7 +353,10 @@ export function downloadSelectionSheetPdf(
         ) as string[];
 
         const fabricBlockLines =
-          nameLines.length + detailLines.length + noteLines.length;
+          nameLines.length +
+          detailLines.length +
+          liningLines.length +
+          noteLines.length;
         const maxLines = Math.max(
           fabricBlockLines,
           roomLines.length,
@@ -394,6 +425,12 @@ export function downloadSelectionSheetPdf(
         doc.setTextColor(...muted);
         doc.text(detailLines, fabTextX, fabY);
         fabY += detailLines.length * 3.6;
+
+        if (liningLines.length > 0) {
+          doc.setTextColor(...charcoal);
+          doc.text(liningLines, fabTextX, fabY);
+          fabY += liningLines.length * 3.6;
+        }
 
         if (noteLines.length > 0) {
           doc.setTextColor(...wine);
@@ -468,7 +505,8 @@ export function downloadSelectionSheetPdf(
     }
 
     // Grand Total Summary Row
-    ensureTableSpace(14);
+    const liningStatus = summarizeOrderLiningStatus(totalOrderItems, liningConfig);
+    ensureTableSpace(liningStatus.hasAnyLining ? 23 : 14);
     doc.setFillColor(...ivory);
     doc.setDrawColor(...charcoal);
     doc.setLineWidth(0.35);
@@ -478,7 +516,7 @@ export function downloadSelectionSheetPdf(
     doc.setFontSize(8.5);
     doc.setTextColor(...charcoal);
     doc.text(
-      `TOTAL (${serialNumber} Item${serialNumber === 1 ? '' : 's'})`,
+      `CLOTH TOTAL (${serialNumber} Item${serialNumber === 1 ? '' : 's'})`,
       marginX + 3,
       y + 6.2
     );
@@ -492,11 +530,54 @@ export function downloadSelectionSheetPdf(
       y + 6.2,
       { align: 'right' }
     );
-    y += 14;
+    y += 9.5;
+
+    if (liningStatus.hasAnyLining) {
+      doc.setFillColor(...cardBg);
+      doc.setDrawColor(...borderCol);
+      doc.setLineWidth(0.25);
+      doc.rect(marginX, y, contentWidth, 9, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(...charcoal);
+      doc.text(
+        'CURTAIN LINING (STITCHED TO CURTAIN)',
+        marginX + 3,
+        y + 5.8
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...muted);
+      doc.text(
+        liningStatus.hasUnconfirmedLining
+          ? LINING_TO_BE_CONFIRMED
+          : 'Measured',
+        col.qty.x + col.qty.w - 2,
+        y + 5.8,
+        { align: 'right' }
+      );
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...charcoal);
+      doc.text(
+        liningStatus.hasUnconfirmedLining
+          ? LINING_TO_BE_CONFIRMED
+          : formatPdfCurrency(liningStatus.confirmedLiningSubtotal),
+        col.amount.x + col.amount.w - 2,
+        y + 5.8,
+        { align: 'right' }
+      );
+      y += 9;
+    }
+
+    y += 4.5;
   }
 
   // Terms & Official Footer Notes
-  if (y + 22 > pageHeight - 14) {
+  const disclaimerLines = doc.splitTextToSize(
+    `3. ${CURTAIN_ESTIMATE_DISCLAIMER}`,
+    contentWidth
+  ) as string[];
+  const footerNotesHeight = 20 + disclaimerLines.length * 4;
+  if (y + footerNotesHeight > pageHeight - 14) {
     doc.addPage();
     y = 18;
   }
@@ -520,6 +601,7 @@ export function downloadSelectionSheetPdf(
     marginX,
     y + 14.5
   );
+  doc.text(disclaimerLines, marginX, y + 18.8);
 
   // Page numbers
   const pageCount = doc.getNumberOfPages();

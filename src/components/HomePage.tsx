@@ -691,7 +691,7 @@ export function HomePage({
                 Curtains
               </h3>
               <p className="text-xs text-[#5C5852] leading-relaxed">
-                Start by light level, look, or room — or build a paired Sheer + curtain set.
+                Start by look, optional colour, and budget to find tailored curtains.
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-[#7A1F32] font-semibold">

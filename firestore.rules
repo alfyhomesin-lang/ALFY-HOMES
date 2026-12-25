@@ -905,12 +905,34 @@ service cloud.firestore {
             )
           ) ||
           (
+            (isAdmin() || isActiveStaff()) &&
+            existing().status == 'Placed' &&
+            incoming().status == existing().status &&
+            incoming().items.size() == existing().items.size() &&
+            incoming().roomsSummary.size() == existing().roomsSummary.size() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'items', 'roomsSummary', 'updatedAt'
+            ])
+          ) ||
+          (
             isAuthenticated() &&
             existing().customerUid != '' &&
             existing().customerUid == request.auth.uid &&
             existing().status == 'Placed' &&
             incoming().status == 'Cancelled' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            isAuthenticated() &&
+            existing().customerUid != '' &&
+            existing().customerUid == request.auth.uid &&
+            existing().status == 'Placed' &&
+            incoming().status == existing().status &&
+            incoming().items.size() == existing().items.size() &&
+            incoming().roomsSummary.size() == existing().roomsSummary.size() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'items', 'roomsSummary', 'updatedAt'
+            ])
           )
         );
 

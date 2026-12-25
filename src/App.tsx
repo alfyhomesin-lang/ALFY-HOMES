@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -19,7 +19,10 @@ import {
 import { CollectionPage } from './components/CollectionPage';
 import { CoverPage } from './components/CoverPage';
 import { FabricDetailPage } from './components/FabricDetailPage';
-import { FabricFinderPage } from './components/FabricFinderPage';
+import {
+  FabricFinderPage,
+  type FinderStepKey,
+} from './components/FabricFinderPage';
 import { Footer } from './components/Footer';
 import { GeneralEnquiryModal } from './components/GeneralEnquiryModal';
 import { Header } from './components/Header';
@@ -34,7 +37,13 @@ import { RoomAssignModal } from './components/RoomAssignModal';
 import { StaffPage } from './components/StaffPage';
 import { FABRICS } from './data/fabrics';
 import { DEFAULT_TAXONOMY_CONFIG } from './data/finderTaxonomy';
-import type { FinderEntryMode, FinderLaunchPayload } from './lib/finderEngine';
+import {
+  INITIAL_FINDER_STATE,
+  type FinderEntryMode,
+  type FinderLaunchPayload,
+  type UnifiedFinderState,
+} from './lib/finderEngine';
+import type { BrowseSortKey } from './lib/browseEngine';
 import { auth, googleProvider } from './lib/firebase';
 import {
   DEFAULT_CONSULTANCY_CONFIG,
@@ -70,9 +79,16 @@ import {
   subscribeSwatchRequests,
   subscribeUserSavedData,
   updateBooking,
+  updateFabricOrderLining,
   updateSwatchRequest,
   type StaffSessionResult,
 } from './lib/firestoreService';
+import {
+  DEFAULT_LINING_CONFIG,
+  buildLiningFieldsForCartOrOrder,
+  isLiningEligibleFabric,
+  normalizeLiningChoice,
+} from './lib/lining';
 import {
   loadCart,
   loadContact,
@@ -113,6 +129,7 @@ import type {
   ConsultancyAvailabilityConfig,
   ConsultancyBooking,
   ContactDetails,
+  CurtainLiningChoice,
   CustomerRequest,
   CustomerSession,
   Fabric,
@@ -249,7 +266,16 @@ export default function App() {
     initialLoc.fabricId ?? FABRICS[0].id
   );
   const [filters, setFilters] = useState<CollectionFilters>(DEFAULT_FILTERS);
+  const [collectionSortBy, setCollectionSortBy] = useState<BrowseSortKey>('featured');
+  const [collectionSavedOnly, setCollectionSavedOnly] = useState(false);
+  const [collectionVisibleCount, setCollectionVisibleCount] = useState(12);
+  const [finderState, setFinderState] =
+    useState<UnifiedFinderState>(INITIAL_FINDER_STATE);
+  const [finderStep, setFinderStep] = useState<FinderStepKey>('entry');
   const [finderLaunch, setFinderLaunch] = useState<FinderLaunchPayload | null>(null);
+  const routeScrollRef = useRef<Partial<Record<PageRoute, number>>>({});
+  const currentRouteRef = useRef<PageRoute>(initialLoc.route);
+  const pendingScrollRestoreRef = useRef<PageRoute | null>(null);
   const [generalEnquiryOpen, setGeneralEnquiryOpen] = useState(false);
   const [enquiryDefaults, setEnquiryDefaults] = useState<{
     defaultMethod?: PreferredContactMethod;
@@ -298,6 +324,7 @@ export default function App() {
     fabric: Fabric;
     variantId?: string;
     defaultMode?: CartItemMode;
+    initialLiningChoice?: CurtainLiningChoice;
   } | null>(null);
 
   const [savedContact, setSavedContact] = useState<ContactDetails | null>(() =>
@@ -587,12 +614,34 @@ export default function App() {
           ov.descriptionApproved !== undefined
             ? ov.descriptionApproved
             : fabric.descriptionApproved,
+        liningAllowed:
+          ov.liningAllowed !== undefined ? ov.liningAllowed : fabric.liningAllowed,
       };
     });
   }, [customFabrics, fabricOverrides]);
 
+  const liningConfig = useMemo(
+    () => heroConfig.liningConfig ?? DEFAULT_LINING_CONFIG,
+    [heroConfig.liningConfig]
+  );
+
   useEffect(() => {
+    currentRouteRef.current = route;
+  }, [route]);
+
+  useEffect(() => {
+    if (pendingScrollRestoreRef.current === route) {
+      pendingScrollRestoreRef.current = null;
+      const targetY = routeScrollRef.current[route] ?? 0;
+      const raf1 = requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+        });
+      });
+      return () => cancelAnimationFrame(raf1);
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
+    return undefined;
   }, [route, selectedFabricId]);
 
   useEffect(() => {
@@ -609,6 +658,12 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       const parsed = parseRouteFromLocation();
+      if (
+        currentRouteRef.current === 'fabric' &&
+        (parsed.route === 'collection' || parsed.route === 'finder')
+      ) {
+        pendingScrollRestoreRef.current = parsed.route;
+      }
       if (parsed.fabricId) {
         setSelectedFabricId(parsed.fabricId);
       }
@@ -628,6 +683,9 @@ export default function App() {
   const openFabric = useCallback(
     (fabricId: string, origin?: PageRoute) => {
       const from = origin ?? route;
+      if (from !== 'fabric') {
+        routeScrollRef.current[from] = window.scrollY;
+      }
       markCoverSeen();
       setPreviousRoute(from === 'fabric' || HIDDEN_ROUTES.has(from) ? 'collection' : from);
       setSelectedFabricId(fabricId);
@@ -652,6 +710,9 @@ export default function App() {
       previousRoute === 'staff'
         ? previousRoute
         : 'collection';
+    if (target === 'collection' || target === 'finder') {
+      pendingScrollRestoreRef.current = target;
+    }
     setRoute(target);
     writeHistoryHash(target);
   }, [previousRoute]);
@@ -659,12 +720,34 @@ export default function App() {
   const browseWithFilters = useCallback((partial: Partial<CollectionFilters>) => {
     markCoverSeen();
     setFilters({ ...DEFAULT_FILTERS, ...partial });
+    setCollectionSortBy('featured');
+    setCollectionSavedOnly(false);
+    setCollectionVisibleCount(12);
     setRoute('collection');
     writeHistoryHash('collection');
   }, []);
 
   const openFinder = useCallback((mode: FinderEntryMode, initialSearch?: string) => {
     markCoverSeen();
+    const trimmedSearch = initialSearch?.trim() ?? '';
+    setFinderState({
+      ...INITIAL_FINDER_STATE,
+      entryMode: mode,
+      searchText: trimmedSearch,
+      item:
+        mode === 'room-colour' || mode === 'curtains' ? 'curtains' : undefined,
+    });
+    if (mode === 'search') {
+      setFinderStep(trimmedSearch ? 'results' : 'search');
+    } else if (mode === 'guided') {
+      setFinderStep('item');
+    } else if (mode === 'room-colour') {
+      setFinderStep('wallColour');
+    } else if (mode === 'curtains') {
+      setFinderStep('look');
+    } else {
+      setFinderStep('entry');
+    }
     setFinderLaunch({
       mode,
       initialSearch,
@@ -873,6 +956,11 @@ export default function App() {
       measurementNeeded?: boolean;
       metres: number;
       note?: string;
+      liningChoice?: CurtainLiningChoice;
+      liningMetres?: number | null;
+      liningPricePerMetre?: number;
+      liningWidthCm?: number;
+      liningStitchingCharge?: number;
     }) => {
       const cleanRoom = payload.room.trim() || 'Living Room';
       handleAddRoom(cleanRoom);
@@ -907,6 +995,23 @@ export default function App() {
               ? 'upholstery'
               : 'curtains';
 
+      const liningEligible =
+        finalIntent === 'order' &&
+        isLiningEligibleFabric(payload.fabric, resolvedCategory);
+      const resolvedLiningFields = liningEligible
+        ? buildLiningFieldsForCartOrOrder(
+            normalizeLiningChoice(payload.liningChoice),
+            liningConfig,
+            payload.liningMetres
+          )
+        : {
+            liningChoice: undefined,
+            liningMetres: undefined,
+            liningPricePerMetre: undefined,
+            liningWidthCm: undefined,
+            liningStitchingCharge: undefined,
+          };
+
       if (desiredIntent === 'swatch' && !swatchCheck.allowed) {
         showVisitNotice(
           `Maximum ${MAX_SWATCHES} swatches allowed. Saved as "Order fabric" instead.`
@@ -920,7 +1025,10 @@ export default function App() {
             i.fabricId === payload.fabric.id &&
             i.variantId === variant.id &&
             getItemIntent(i) === finalIntent &&
-            getItemCategory(i) === resolvedCategory
+            getItemCategory(i) === resolvedCategory &&
+            (!liningEligible ||
+              normalizeLiningChoice(i.liningChoice) ===
+                normalizeLiningChoice(resolvedLiningFields.liningChoice))
         );
 
         let next: CartItem[];
@@ -941,6 +1049,7 @@ export default function App() {
                   ? 0
                   : item.metres + Math.max(1, payload.metres || 1),
               note: payload.note ?? item.note,
+              ...(liningEligible ? resolvedLiningFields : {}),
             };
           });
         } else {
@@ -966,6 +1075,7 @@ export default function App() {
             metres: finalIntent === 'swatch' ? 0 : Math.max(1, payload.metres || 4),
             note: payload.note,
             addedAt: new Date().toISOString(),
+            ...resolvedLiningFields,
           };
           next = [...prev, entry];
         }
@@ -977,7 +1087,7 @@ export default function App() {
         ensureFabricInConsultancy(payload.fabric.id, cleanRoom);
       }
     },
-    [cart, ensureFabricInConsultancy, handleAddRoom, showVisitNotice]
+    [cart, ensureFabricInConsultancy, handleAddRoom, liningConfig, showVisitNotice]
   );
 
   const handleQuickAddSwatch = useCallback(
@@ -1031,6 +1141,22 @@ export default function App() {
                 : cat === 'upholstery' || cat === 'light-upholstery'
                   ? 'upholstery'
                   : 'curtains';
+          const fab = liveFabrics.find((f) => f.id === i.fabricId);
+          const eligibleForOrder =
+            nextIntent === 'order' && isLiningEligibleFabric(fab, cat);
+          const liningPatch = eligibleForOrder
+            ? buildLiningFieldsForCartOrOrder(
+                normalizeLiningChoice(i.liningChoice),
+                liningConfig,
+                i.liningMetres
+              )
+            : {
+                liningChoice: undefined,
+                liningMetres: undefined,
+                liningPricePerMetre: undefined,
+                liningWidthCm: undefined,
+                liningStitchingCharge: undefined,
+              };
           return {
             ...i,
             intent: nextIntent,
@@ -1038,6 +1164,7 @@ export default function App() {
             mode: nextMode,
             metres: nextIntent === 'swatch' ? 0 : Math.max(1, i.metres || 4),
             measurementNeeded: nextIntent === 'swatch' ? false : Boolean(i.measurementNeeded),
+            ...liningPatch,
           };
         });
         saveCart(next);
@@ -1054,7 +1181,69 @@ export default function App() {
 
       return { ok: true };
     },
-    [cart, ensureFabricInConsultancy, removeFabricFromConsultancyIfUnused]
+    [cart, ensureFabricInConsultancy, liningConfig, liveFabrics, removeFabricFromConsultancyIfUnused]
+  );
+
+  const handleUpdateItemLining = useCallback(
+    (itemId: string, nextChoice: CurtainLiningChoice) => {
+      setCart((prev) => {
+        const next = prev.map((i) => {
+          if (i.id !== itemId) return i;
+          const cat = getItemCategory(i);
+          const fab = liveFabrics.find((f) => f.id === i.fabricId);
+          if (!isLiningEligibleFabric(fab, cat)) return i;
+          const fields = buildLiningFieldsForCartOrOrder(
+            nextChoice,
+            liningConfig,
+            i.liningMetres
+          );
+          return { ...i, ...fields };
+        });
+        saveCart(next);
+        return next;
+      });
+    },
+    [liningConfig, liveFabrics]
+  );
+
+  const handleUpdateCustomerOrderLining = useCallback(
+    async (
+      order: FabricOrder,
+      matcher: { roomName?: string; fabricId: string; variantName?: string },
+      patch: { liningChoice: CurtainLiningChoice }
+    ) => {
+      await updateFabricOrderLining(
+        order,
+        matcher,
+        {
+          liningChoice: patch.liningChoice,
+          liningConfig,
+        },
+        null
+      );
+    },
+    [liningConfig]
+  );
+
+  const handleUpdateStaffOrderLining = useCallback(
+    async (
+      order: FabricOrder,
+      matcher: { roomName?: string; fabricId: string; variantName?: string },
+      patch: { liningChoice: CurtainLiningChoice; liningMetres?: number | null }
+    ) => {
+      if (!currentStaff) return;
+      await updateFabricOrderLining(
+        order,
+        matcher,
+        {
+          liningChoice: patch.liningChoice,
+          liningMetres: patch.liningMetres,
+          liningConfig,
+        },
+        currentStaff
+      );
+    },
+    [currentStaff, liningConfig]
   );
 
   const handleToggleMeasurementNeeded = useCallback((itemId: string, needed: boolean) => {
@@ -1116,20 +1305,33 @@ export default function App() {
       const orderEntries = snapshot.filter((i) => getItemIntent(i) === 'order');
       const swatchEntries = snapshot.filter((i) => getItemIntent(i) === 'swatch');
 
-      const orderItems = orderEntries.map((i) => ({
-        fabricId: i.fabricId,
-        fabricName: i.fabricName,
-        fabricSku: i.fabricSku,
-        variantId: i.variantId,
-        variantName: i.variantName,
-        mode: i.mode,
-        category: getItemCategory(i),
-        measurementNeeded: Boolean(i.measurementNeeded),
-        metres: Math.max(1, i.metres || 1),
-        pricePerMetre: i.pricePerMetre,
-        room: i.room,
-        note: i.note,
-      }));
+      const orderItems = orderEntries.map((i) => {
+        const cat = getItemCategory(i);
+        const fab = liveFabrics.find((f) => f.id === i.fabricId);
+        const liningEligible = isLiningEligibleFabric(fab, cat);
+        const liningFields = liningEligible
+          ? buildLiningFieldsForCartOrOrder(
+              normalizeLiningChoice(i.liningChoice),
+              liningConfig,
+              i.liningMetres
+            )
+          : {};
+        return {
+          fabricId: i.fabricId,
+          fabricName: i.fabricName,
+          fabricSku: i.fabricSku,
+          variantId: i.variantId,
+          variantName: i.variantName,
+          mode: i.mode,
+          category: cat,
+          measurementNeeded: Boolean(i.measurementNeeded),
+          metres: Math.max(1, i.metres || 1),
+          pricePerMetre: i.pricePerMetre,
+          room: i.room,
+          note: i.note,
+          ...liningFields,
+        };
+      });
 
       const swatchItems = swatchEntries.slice(0, MAX_SWATCHES).map((i) => ({
         fabricId: i.fabricId,
@@ -1218,7 +1420,7 @@ export default function App() {
         savedItemsSnapshot: snapshot,
       };
     },
-    [cart, liveFabrics, consultancyConfig.defaultSlotCapacity]
+    [cart, consultancyConfig.defaultSlotCapacity, liningConfig, liveFabrics]
   );
 
   // Home Visit booking submission -> Firestore consultancyBookings + customerRequests + bookedSlots
@@ -1696,8 +1898,10 @@ export default function App() {
           <CollectionPage
             fabrics={liveFabrics}
             filters={filters}
+            sortBy={collectionSortBy}
+            savedOnly={collectionSavedOnly}
+            visibleCount={collectionVisibleCount}
             wishlistIds={visitFabricIds}
-            recentlyViewedFabrics={recentlyViewedFabrics}
             activeTargetRoom={targetRoomForCollection}
             onClearTargetRoom={() => setTargetRoomForCollection(null)}
             onToggleWishlist={handleToggleVisitFabric}
@@ -1705,8 +1909,22 @@ export default function App() {
               setRoomModal({ fabric, variantId, defaultMode })
             }
             onChangeFilters={setFilters}
-            onResetFilters={() => setFilters(DEFAULT_FILTERS)}
+            onChangeSortBy={setCollectionSortBy}
+            onChangeSavedOnly={setCollectionSavedOnly}
+            onChangeVisibleCount={setCollectionVisibleCount}
+            onResetFilters={() => {
+              setFilters(DEFAULT_FILTERS);
+              setCollectionSavedOnly(false);
+              setCollectionVisibleCount(12);
+            }}
             onSelectFabric={(id) => openFabric(id, 'collection')}
+            onOpenWhatsAppEnquiry={(prefillMessage) => {
+              setEnquiryDefaults({
+                defaultMethod: 'WhatsApp',
+                defaultMessage: prefillMessage,
+              });
+              setGeneralEnquiryOpen(true);
+            }}
           />
         )}
 
@@ -1811,8 +2029,8 @@ export default function App() {
             onBack={handleBackFromFabric}
             onSelectFabric={(id) => openFabric(id, 'collection')}
             onAddToCart={handleAddToCart}
-            onRequestRoomAdd={(fabric, variantId, defaultMode) =>
-              setRoomModal({ fabric, variantId, defaultMode })
+            onRequestRoomAdd={(fabric, variantId, defaultMode, initialLiningChoice) =>
+              setRoomModal({ fabric, variantId, defaultMode, initialLiningChoice })
             }
             onBookConsultancy={(fabricId) => {
               const nextIds = [
@@ -1828,6 +2046,7 @@ export default function App() {
               navigate('calculator');
             }}
             wideCurtainMultiplier={heroConfig.wideCurtainMultiplier}
+            liningConfig={liningConfig}
             initialOrderMetres={
               pendingOrderMetres?.fabricId === activeFabric.id
                 ? pendingOrderMetres.metres
@@ -1855,6 +2074,10 @@ export default function App() {
             fabrics={liveFabrics}
             taxonomy={taxonomy}
             launchPayload={finderLaunch}
+            controlledState={finderState}
+            controlledStep={finderStep}
+            onChangeState={setFinderState}
+            onChangeStep={setFinderStep}
             wishlistIds={visitFabricIds}
             finderSavedIds={finderSavedIds}
             onToggleWishlist={handleToggleVisitFabric}
@@ -1875,11 +2098,13 @@ export default function App() {
             cartItems={cart}
             visitFabricIds={visitFabricIds}
             allFabrics={liveFabrics}
+            liningConfig={liningConfig}
             onAddRoom={handleAddRoom}
             onRemoveRoom={handleRemoveRoom}
             onRemoveCartItem={handleRemoveCartItem}
             onUpdateItemIntent={handleUpdateItemIntent}
             onUpdateMetres={handleUpdateMetres}
+            onUpdateItemLining={handleUpdateItemLining}
             onToggleMeasurementNeeded={handleToggleMeasurementNeeded}
             onRemoveVisitFabric={handleToggleVisitFabric}
             onBrowseForRoom={(roomName) => {
@@ -1898,6 +2123,7 @@ export default function App() {
             items={cart}
             allFabrics={liveFabrics}
             projectRooms={projectRooms}
+            liningConfig={liningConfig}
             session={effectiveCustomerSession}
             savedContact={savedContact}
             consultancyConfig={consultancyConfig}
@@ -1907,6 +2133,7 @@ export default function App() {
             onChangeItemRoom={handleChangeItemRoom}
             onUpdateMetres={handleUpdateMetres}
             onUpdateItemIntent={handleUpdateItemIntent}
+            onUpdateItemLining={handleUpdateItemLining}
             onToggleMeasurementNeeded={handleToggleMeasurementNeeded}
             onRemoveItem={handleRemoveCartItem}
             onBrowseForRoom={(roomName) => {
@@ -1935,8 +2162,11 @@ export default function App() {
             authError={authError}
             cartCount={cart.length}
             visitCount={visitFabricIds.length}
+            allFabrics={liveFabrics}
+            liningConfig={liningConfig}
             customerConsultancies={customerConsultancies}
             customerOrders={customerOrders}
+            onUpdateOrderLining={handleUpdateCustomerOrderLining}
             onGoogleSignIn={handleGoogleSignIn}
             onGoogleSignOut={handleGoogleSignOut}
             onNavigate={navigate}
@@ -1978,6 +2208,7 @@ export default function App() {
             onResetTaxonomy={handleResetTaxonomy}
             onAddCustomFabric={handleAddCustomFabric}
             onDeleteCustomFabric={handleDeleteCustomFabric}
+            onUpdateOrderLining={handleUpdateStaffOrderLining}
             heroConfig={heroConfig}
             onSaveHeroConfig={handleSaveHeroConfig}
             onInspectFabric={(id) => openFabric(id, 'staff')}
@@ -2015,6 +2246,8 @@ export default function App() {
             initialVariantId={roomModal?.variantId}
             initialMode={roomModal?.defaultMode}
             initialRoom={targetRoomForCollection ?? undefined}
+            initialLiningChoice={roomModal?.initialLiningChoice}
+            liningConfig={liningConfig}
             existingRooms={existingCartRooms}
             currentSwatchCount={countSwatchItems(cart)}
             onClose={() => setRoomModal(null)}

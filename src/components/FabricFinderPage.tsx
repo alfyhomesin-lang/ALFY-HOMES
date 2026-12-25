@@ -5,7 +5,6 @@ import {
   Bookmark,
   Check,
   Columns3,
-  Layers,
   Lock,
   MessageSquare,
   Palette,
@@ -28,9 +27,7 @@ import {
   FINDER_ITEMS,
   FINDER_LOOKS,
   FINDER_NEEDS_META,
-  FINDER_ROOMS,
   INITIAL_FINDER_STATE,
-  LIGHT_LEVEL_OPTIONS,
   countGuidedBudgetMatches,
   countGuidedColourMatches,
   countNeedMatches,
@@ -41,7 +38,6 @@ import {
   getRoomPalette,
   isFabricEligibleForItem,
   runUnifiedFinder,
-  type CurtainStartBranch,
   type FinderBudgetId,
   type FinderEntryMode,
   type FinderItemChoice,
@@ -50,21 +46,18 @@ import {
   type FinderNeedId,
   type FinderPick,
   type RoomHarmonyStyle,
-  type SheerCurtainPair,
   type UnifiedFinderState,
 } from '../lib/finderEngine';
 import { submitCustomerRequest } from '../lib/firestoreService';
 import { isValidIndianMobile, normalizeIndianMobile } from '../lib/crypto';
 import { loadContact, saveContact } from '../lib/storage';
 import {
-  PRESET_PROJECT_ROOMS,
   type CartItemMode,
   type Fabric,
   type OpacityLevel,
   type PreferredContactMethod,
   type SavedItemCategory,
   type SavedItemIntent,
-  type SpaceRoom,
   type TaxonomyConfig,
 } from '../types';
 import { FabricSwatch } from './FabricSwatch';
@@ -73,6 +66,10 @@ interface FabricFinderPageProps {
   fabrics?: Fabric[];
   taxonomy?: TaxonomyConfig;
   launchPayload?: FinderLaunchPayload | null;
+  controlledState?: UnifiedFinderState;
+  controlledStep?: FinderStepKey;
+  onChangeState?: (next: UnifiedFinderState | ((prev: UnifiedFinderState) => UnifiedFinderState)) => void;
+  onChangeStep?: (next: FinderStepKey) => void;
   wishlistIds?: string[];
   finderSavedIds?: string[];
   onToggleWishlist?: (fabricId: string) => void;
@@ -97,11 +94,10 @@ interface FabricFinderPageProps {
   onGoToCart: () => void;
 }
 
-type StepKey =
+export type FinderStepKey =
   | 'entry'
   | 'search'
   | 'item'
-  | 'room'
   | 'need'
   | 'look'
   | 'colour'
@@ -109,9 +105,9 @@ type StepKey =
   | 'wallColour'
   | 'sofaColour'
   | 'harmony'
-  | 'curtainStart'
-  | 'lightLevel'
   | 'results';
+
+type StepKey = FinderStepKey;
 
 const EXAMPLE_SEARCHES = [
   'blue ikat',
@@ -125,56 +121,65 @@ function getStepSequence(state: UnifiedFinderState): StepKey[] {
   if (state.entryMode === 'choose') return ['entry'];
   if (state.entryMode === 'search') return ['search', 'results'];
   if (state.entryMode === 'guided') {
-    return ['item', 'room', 'need', 'look', 'colour', 'budget', 'results'];
+    if (state.item === 'curtains') {
+      return ['item', 'look', 'colour', 'budget', 'results'];
+    }
+    return ['item', 'need', 'look', 'colour', 'budget', 'results'];
   }
   if (state.entryMode === 'room-colour') {
     return ['wallColour', 'sofaColour', 'harmony', 'results'];
   }
-  // curtains entry
-  if (!state.curtainBranch) return ['curtainStart'];
-  if (state.curtainBranch === 'light') {
-    return ['curtainStart', 'lightLevel', 'look', 'results'];
-  }
-  if (state.curtainBranch === 'look') {
-    return ['curtainStart', 'look', 'lightLevel', 'results'];
-  }
-  if (state.curtainBranch === 'room') {
-    return ['curtainStart', 'room', 'lightLevel', 'results'];
-  }
-  // 'set' => Sheer + curtain set
-  return ['curtainStart', 'room', 'lightLevel', 'look', 'results'];
-}
-
-function getRoomDisplayName(room?: SpaceRoom | 'not-sure'): string {
-  if (!room || room === 'not-sure') return 'Living Room';
-  if (room === 'balcony') return 'Living Room';
-  return FINDER_ROOMS.find((r) => r.id === room)?.label ?? 'Living Room';
+  // Curtains entry: Look -> Colour (optional) -> Budget (optional) -> Results
+  return ['look', 'colour', 'budget', 'results'];
 }
 
 export function FabricFinderPage({
   fabrics = FABRICS,
   taxonomy = DEFAULT_TAXONOMY_CONFIG,
   launchPayload,
+  controlledState,
+  controlledStep,
+  onChangeState,
+  onChangeStep,
   wishlistIds = [],
-  finderSavedIds = [],
+  finderSavedIds: _finderSavedIds = [],
   onToggleWishlist,
-  onToggleFinderSaved,
-  onAddToCart,
+  onToggleFinderSaved: _onToggleFinderSaved,
+  onAddToCart: _onAddToCart,
   onRequestRoomAdd,
   onSelectFabric,
   onQuickAddSwatch,
   onGoToCart,
 }: FabricFinderPageProps) {
-  const [state, setState] = useState<UnifiedFinderState>(INITIAL_FINDER_STATE);
-  const [step, setStep] = useState<StepKey>('entry');
+  const [localState, setLocalState] = useState<UnifiedFinderState>(INITIAL_FINDER_STATE);
+  const [localStep, setLocalStep] = useState<StepKey>('entry');
+
+  const state = controlledState ?? localState;
+  const step = controlledStep ?? localStep;
+
+  const setState = (
+    updater: UnifiedFinderState | ((prev: UnifiedFinderState) => UnifiedFinderState)
+  ) => {
+    if (onChangeState) {
+      onChangeState(updater);
+    } else {
+      setLocalState(updater);
+    }
+  };
+
+  const setStep = (next: StepKey) => {
+    if (onChangeStep) {
+      onChangeStep(next);
+    } else {
+      setLocalStep(next);
+    }
+  };
+
   const [showMore, setShowMore] = useState(false);
   const [selectedVariantByFabric, setSelectedVariantByFabric] = useState<
     Record<string, string>
   >({});
   const [addedSwatches, setAddedSwatches] = useState<Record<string, boolean>>({});
-  const [savedSetIds, setSavedSetIds] = useState<Record<string, string>>({});
-  const [customSheerByPair, setCustomSheerByPair] = useState<Record<string, string>>({});
-  const [setRoomChoice, setSetRoomChoice] = useState<string>('Living Room');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
 
@@ -204,14 +209,17 @@ export function FabricFinderPage({
     () => `finder_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
   );
 
-  // React to Home launching straight into one of the four ways
+  // React to Home launching straight into one of the four ways (uncontrolled usage fallback)
   useEffect(() => {
-    if (!launchPayload) return;
+    if (!launchPayload || controlledState) return;
     const base: UnifiedFinderState = {
       ...INITIAL_FINDER_STATE,
       entryMode: launchPayload.mode,
       searchText: launchPayload.initialSearch?.trim() ?? '',
-      item: launchPayload.mode === 'room-colour' ? 'curtains' : undefined,
+      item:
+        launchPayload.mode === 'room-colour' || launchPayload.mode === 'curtains'
+          ? 'curtains'
+          : undefined,
     };
     setState(base);
     setShowMore(false);
@@ -225,11 +233,11 @@ export function FabricFinderPage({
     } else if (launchPayload.mode === 'room-colour') {
       setStep('wallColour');
     } else if (launchPayload.mode === 'curtains') {
-      setStep('curtainStart');
+      setStep('look');
     } else {
       setStep('entry');
     }
-  }, [launchPayload]);
+  }, [launchPayload, controlledState]);
 
   const palette = useMemo(() => getRoomPalette(taxonomy), [taxonomy]);
 
@@ -261,7 +269,7 @@ export function FabricFinderPage({
     if (mode === 'search') setStep('search');
     else if (mode === 'guided') setStep('item');
     else if (mode === 'room-colour') setStep('wallColour');
-    else if (mode === 'curtains') setStep('curtainStart');
+    else if (mode === 'curtains') setStep('look');
     else setStep('entry');
   };
 
@@ -273,7 +281,6 @@ export function FabricFinderPage({
     setEnqConfirmedCode(null);
     setSelectedVariantByFabric({});
     setAddedSwatches({});
-    setSavedSetIds({});
     setCompareIds([]);
     setCompareOpen(false);
   };
@@ -324,7 +331,10 @@ export function FabricFinderPage({
   const clearRefinements = () => {
     setState((prev) => ({
       ...prev,
-      colours: prev.entryMode === 'guided' ? [] : prev.colours,
+      colours:
+        prev.entryMode === 'guided' || prev.entryMode === 'curtains'
+          ? []
+          : prev.colours,
       budget: 'any',
       refineColours: [],
       refineMaterials: [],
@@ -339,13 +349,6 @@ export function FabricFinderPage({
   const toggleInArray = <T extends string>(arr: T[], value: T): T[] =>
     arr.includes(value) ? arr.filter((v) => v !== value) : [...arr, value];
 
-  // Keep room label in sync when choosing a room
-  useEffect(() => {
-    if (state.room && state.room !== 'not-sure') {
-      setSetRoomChoice(getRoomDisplayName(state.room));
-    }
-  }, [state.room]);
-
   const openWhatsAppDrawer = (prefill?: string) => {
     setEnqContactMethod('WhatsApp');
     setEnqConfirmedCode(null);
@@ -358,10 +361,6 @@ export function FabricFinderPage({
       const parts: string[] = [`Finder path: ${state.entryMode}`];
       if (state.searchText.trim()) parts.push(`Search: ${state.searchText.trim()}`);
       if (state.item) parts.push(`Item: ${state.item}`);
-      if (state.room && state.room !== 'not-sure') parts.push(`Room: ${state.room}`);
-      if (state.lightLevel && state.lightLevel !== 'not-sure') {
-        parts.push(`Light: ${state.lightLevel}`);
-      }
       if (state.needs.length > 0) parts.push(`Needs: ${state.needs.join(', ')}`);
       if (state.looks.length > 0) parts.push(`Looks: ${state.looks.join(', ')}`);
       if (state.colours.length > 0) parts.push(`Colours: ${state.colours.join(', ')}`);
@@ -399,7 +398,7 @@ export function FabricFinderPage({
         ? 'Sheer enquiry'
         : state.item === 'upholstery' || state.item === 'light-upholstery'
           ? 'Upholstery enquiry'
-          : state.item === 'curtains' || state.item === 'curtain-set'
+          : state.item === 'curtains'
             ? 'Curtain enquiry'
             : 'Fabric enquiry';
 
@@ -466,7 +465,7 @@ export function FabricFinderPage({
       return;
     }
 
-    onQuickAddSwatch(
+      onQuickAddSwatch(
       {
         ...pick.fabric,
         variants: [
@@ -474,7 +473,7 @@ export function FabricFinderPage({
           ...pick.fabric.variants.filter((v) => v.id !== chosenVar.id),
         ],
       },
-      getRoomDisplayName(state.room)
+      'Living Room'
     );
     setAddedSwatches((prev) => ({
       ...prev,
@@ -482,68 +481,7 @@ export function FabricFinderPage({
     }));
   };
 
-  const handleSavePairSet = (pair: SheerCurtainPair) => {
-    const chosenSheerId = customSheerByPair[pair.id] ?? pair.sheer.fabric.id;
-    const sheerFab =
-      result.matchingSheersForSet.find((s) => s.fabric.id === chosenSheerId)?.fabric ??
-      pair.sheer.fabric;
-    const sheerVar = sheerFab.variants[0];
-    const curtainFab = pair.curtain.fabric;
-    const curtainVar =
-      curtainFab.variants.find((v) => v.id === selectedVariantByFabric[curtainFab.id]) ??
-      pair.curtain.matchedVariant;
-
-    const noteText = `Window set: ${sheerFab.name} (Sheer) + ${curtainFab.name} (Curtain)`;
-
-    if (onAddToCart) {
-      onAddToCart({
-        room: setRoomChoice,
-        fabric: sheerFab,
-        variantId: sheerVar.id,
-        mode: 'sheers',
-        category: 'sheers',
-        intent: 'order',
-        metres: 4,
-        note: noteText,
-      });
-      onAddToCart({
-        room: setRoomChoice,
-        fabric: curtainFab,
-        variantId: curtainVar.id,
-        mode: 'curtains',
-        category: 'curtains',
-        intent: 'order',
-        metres: 4,
-        note: noteText,
-      });
-      setSavedSetIds((prev) => ({
-        ...prev,
-        [pair.id]: setRoomChoice,
-      }));
-      return;
-    }
-
-    if (onToggleWishlist) {
-      const sheerAlready = wishlistIds.includes(sheerFab.id);
-      const curtainAlready = wishlistIds.includes(curtainFab.id);
-      if (!sheerAlready && wishlistIds.length < 10) {
-        onToggleWishlist(sheerFab.id);
-      }
-      if (!curtainAlready && wishlistIds.length + (sheerAlready ? 0 : 1) < 10) {
-        onToggleWishlist(curtainFab.id);
-      }
-    } else {
-      onQuickAddSwatch(sheerFab, setRoomChoice);
-      onQuickAddSwatch(curtainFab, setRoomChoice);
-    }
-
-    setSavedSetIds((prev) => ({
-      ...prev,
-      [pair.id]: 'Home visit',
-    }));
-  };
-
-  const renderFabricCard = (pick: FinderPick, outsideBudgetLabel?: string) => {
+  const renderFabricCard = (pick: FinderPick, differenceLabel?: string) => {
     const f = pick.fabric;
     const activeVariantId = selectedVariantByFabric[f.id] ?? pick.matchedVariant.id;
     const activeVariant =
@@ -562,14 +500,14 @@ export function FabricFinderPage({
         className={`group flex flex-col border bg-[#FBF8F3] transition-colors ${
           isCompared
             ? 'border-[#2B2B2B]'
-            : outsideBudgetLabel
+            : differenceLabel
               ? 'border-[#B08D57] hover:border-[#2B2B2B]'
               : 'border-[#D9D1C4] hover:border-[#2B2B2B]'
         }`}
       >
-        {outsideBudgetLabel && (
-          <div className="px-4 py-2 bg-[#F7F2EA] border-b border-[#D9D1C4] font-mono text-[10px] uppercase tracking-[0.12em] text-[#2B2B2B]">
-            Closest price · Outside budget · {outsideBudgetLabel}
+        {differenceLabel && (
+          <div className="px-4 py-2 bg-[#F7F2EA] border-b border-[#D9D1C4] font-mono text-[10px] uppercase tracking-[0.12em] text-[#7A1F32]">
+            Close option · {differenceLabel}
           </div>
         )}
 
@@ -744,6 +682,7 @@ export function FabricFinderPage({
 
   const renderCompareDrawer = () => {
     if (!compareOpen || comparedFabrics.length === 0) return null;
+    const isCurtainCompare = state.item === 'curtains' || state.entryMode === 'curtains';
 
     const getLookSummary = (f: Fabric): string => {
       const lookLabels = getFabricLooks(f).map(
@@ -919,19 +858,21 @@ export function FabricFinderPage({
                     </td>
                   ))}
                 </tr>
-                <tr>
-                  <th className="px-4 sm:px-6 py-4 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5C5852] bg-[#F7F2EA] border-r border-[#D9D1C4] align-top">
-                    Light level
-                  </th>
-                  {comparedFabrics.map((f) => (
-                    <td
-                      key={f.id}
-                      className="px-4 sm:px-5 py-4 text-[#2B2B2B] border-r last:border-r-0 border-[#D9D1C4] align-top"
-                    >
-                      {OPACITY_LABELS[f.opacity] ?? 'Not recorded'}
-                    </td>
-                  ))}
-                </tr>
+                {!isCurtainCompare && (
+                  <tr>
+                    <th className="px-4 sm:px-6 py-4 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5C5852] bg-[#F7F2EA] border-r border-[#D9D1C4] align-top">
+                      Light level
+                    </th>
+                    {comparedFabrics.map((f) => (
+                      <td
+                        key={f.id}
+                        className="px-4 sm:px-5 py-4 text-[#2B2B2B] border-r last:border-r-0 border-[#D9D1C4] align-top"
+                      >
+                        {OPACITY_LABELS[f.opacity] ?? 'Not recorded'}
+                      </td>
+                    ))}
+                  </tr>
+                )}
                 <tr>
                   <th className="px-4 sm:px-6 py-4 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5C5852] bg-[#F7F2EA] border-r border-[#D9D1C4] align-top">
                     Care
@@ -1189,14 +1130,10 @@ export function FabricFinderPage({
           ? 'Help Me Choose'
           : state.entryMode === 'room-colour'
             ? 'Match My Room Colours'
-            : state.item === 'curtain-set'
-              ? 'Sheer + Curtain Set'
-              : 'Curtains';
+            : 'Curtains';
 
-    const roomLabelSelected =
-      state.room && state.room !== 'not-sure'
-        ? FINDER_ROOMS.find((r) => r.id === state.room)?.label
-        : null;
+    const isCurtainFlow =
+      state.item === 'curtains' || state.entryMode === 'curtains';
 
     const activeBudgetMeta = getBudgetOption(state.budget);
     const activeColourLabels = state.colours.map(
@@ -1244,15 +1181,15 @@ export function FabricFinderPage({
             <div>
               <h1 className="font-display font-extrabold text-[clamp(2rem,4.2vw,3.5rem)] text-[#2B2B2B] uppercase tracking-[-0.03em] leading-[0.98] text-balance">
                 {result.totalAfterRefinement > 0
-                  ? state.item === 'curtain-set'
-                    ? 'Your Window Sets & Drapes.'
-                    : 'Your Best Fabric Picks.'
+                  ? 'Matching Fabrics.'
                   : 'No Exact Match Found.'}
               </h1>
               <p className="mt-2.5 text-sm sm:text-base text-[#4A4742] max-w-2xl leading-relaxed">
                 {result.totalAfterRefinement > 0
-                  ? `Showing up to 3 top picks from ${result.totalAfterRefinement} matching saved ${result.totalAfterRefinement === 1 ? 'fabric' : 'fabrics'}.`
-                  : 'We never swap out your item, light level, or safety needs silently.'}
+                  ? `Showing all ${result.totalAfterRefinement} matching saved ${result.totalAfterRefinement === 1 ? 'fabric' : 'fabrics'}, best matches first.`
+                  : isCurtainFlow
+                    ? 'We keep your curtain and look choices locked rather than substituting fabrics.'
+                    : 'We never swap out your item or care needs silently.'}
               </p>
             </div>
 
@@ -1301,7 +1238,6 @@ export function FabricFinderPage({
 
           {/* Locked Constraints & Preferences Strip (unboxed text, zero pill clutter) */}
           {(result.lockedConstraints.length > 0 ||
-            roomLabelSelected ||
             state.looks.length > 0 ||
             activeColourLabels.length > 0 ||
             activeBudgetMeta ||
@@ -1316,11 +1252,6 @@ export function FabricFinderPage({
                       .map((c) => `${c.label} — ${c.value}`)
                       .join(' · ')}
                   </span>
-                </span>
-              )}
-              {roomLabelSelected && (
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#5C5852]">
-                  Room: {roomLabelSelected}
                 </span>
               )}
               {state.looks.length > 0 && (
@@ -1444,25 +1375,28 @@ export function FabricFinderPage({
                 </div>
               </div>
 
-              {result.budgetNoMatch && result.closestBudgetPicks.length > 0 && (
+              {result.closeOptions.length > 0 && (
                 <section className="mt-10">
                   <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-4 border-b border-[#D9D1C4]">
                     <div>
                       <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#5C5852]">
-                        Outside Your Selected Budget
+                        {result.budgetNoMatch
+                          ? 'Outside Your Selected Budget'
+                          : 'Suitable Alternatives'}
                       </p>
                       <h2 className="font-display font-bold text-2xl sm:text-3xl uppercase text-[#2B2B2B] mt-1">
-                        Closest Price Available
+                        Close options
                       </h2>
                     </div>
                     <span className="font-mono text-xs tabular-nums text-[#5C5852]">
-                      Same item, light level, and needs
+                      {result.closeOptions.length} {result.closeOptions.length === 1 ? 'option' : 'options'} ·{' '}
+                      {isCurtainFlow ? 'Curtain choices locked' : 'Item and care needs locked'}
                     </span>
                   </div>
 
                   <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {result.closestBudgetPicks.map((item) =>
-                      renderFabricCard(item.pick, item.label)
+                    {result.closeOptions.map((item) =>
+                      renderFabricCard(item.pick, item.differenceLabel)
                     )}
                   </div>
                 </section>
@@ -1470,145 +1404,15 @@ export function FabricFinderPage({
             </>
           ) : (
             <>
-              {/* Paired Sheer + Curtain Window Sets (Entry 4 set branch) */}
-              {state.item === 'curtain-set' && result.pairedSets.length > 0 && (
-                <section className="mt-10">
-                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#D9D1C4]">
-                    <div>
-                      <h2 className="font-display font-bold text-2xl sm:text-3xl uppercase text-[#2B2B2B]">
-                        01 · Paired Sheer + Curtain Sets
-                      </h2>
-                      <p className="text-xs text-[#5C5852] mt-1">
-                        Each pair adds both the sheer and curtain drape to your home visit list (max 10 fabrics).
-                      </p>
-                    </div>
-                    <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#4A4742] shrink-0">
-                      Visit list: {wishlistIds.length} / 10
-                    </span>
-                  </div>
-
-                  <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    {result.pairedSets.map((pair) => {
-                      const chosenSheerId =
-                        customSheerByPair[pair.id] ?? pair.sheer.fabric.id;
-                      const sheerFab =
-                        result.matchingSheersForSet.find(
-                          (s) => s.fabric.id === chosenSheerId
-                        )?.fabric ?? pair.sheer.fabric;
-                      const savedRoom = savedSetIds[pair.id];
-
-                      return (
-                        <article
-                          key={pair.id}
-                          className="border border-[#D9D1C4] bg-[#FBF8F3] flex flex-col justify-between"
-                        >
-                          <div className="grid grid-cols-2 border-b border-[#D9D1C4]">
-                            <button
-                              type="button"
-                              onClick={() => onSelectFabric(sheerFab.id)}
-                              className="aspect-[4/3] border-r border-[#D9D1C4] overflow-hidden bg-[#F7F2EA] cursor-pointer"
-                            >
-                              <FabricSwatch
-                                hex={sheerFab.variants[0].hex}
-                                accentHex={sheerFab.variants[0].accentHex}
-                                weave={sheerFab.weave}
-                                opacity={sheerFab.opacity}
-                                view="drape"
-                                photoUrl={sheerFab.photoUrl}
-                                className="w-full h-full"
-                                label={sheerFab.name}
-                              />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onSelectFabric(pair.curtain.fabric.id)}
-                              className="aspect-[4/3] overflow-hidden bg-[#F7F2EA] cursor-pointer"
-                            >
-                              <FabricSwatch
-                                hex={pair.curtain.matchedVariant.hex}
-                                accentHex={pair.curtain.matchedVariant.accentHex}
-                                weave={pair.curtain.fabric.weave}
-                                opacity={pair.curtain.fabric.opacity}
-                                view="drape"
-                                photoUrl={pair.curtain.fabric.photoUrl}
-                                className="w-full h-full"
-                                label={pair.curtain.fabric.name}
-                              />
-                            </button>
-                          </div>
-
-                          <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
-                            <div className="space-y-2">
-                              <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5C5852]">
-                                Sheer + {OPACITY_LABELS[pair.curtain.fabric.opacity]} Curtain
-                              </p>
-                              <h3 className="font-display font-bold text-base uppercase text-[#2B2B2B]">
-                                {sheerFab.name} + {pair.curtain.fabric.name}
-                              </h3>
-                              <p className="text-xs text-[#4A4742] leading-relaxed tabular-nums">
-                                {formatINR(sheerFab.pricePerMetre)}/m sheer ·{' '}
-                                {formatINR(pair.curtain.fabric.pricePerMetre)}/m curtain
-                              </p>
-
-                              {result.matchingSheersForSet.length > 1 && (
-                                <label className="block pt-2">
-                                  <span className="block font-mono text-[10px] uppercase tracking-[0.1em] text-[#5C5852] mb-1">
-                                    Swap sheer layer
-                                  </span>
-                                  <select
-                                    value={chosenSheerId}
-                                    onChange={(e) =>
-                                      setCustomSheerByPair((prev) => ({
-                                        ...prev,
-                                        [pair.id]: e.target.value,
-                                      }))
-                                    }
-                                    className="w-full border border-[#D9D1C4] bg-[#F7F2EA] px-2.5 py-2 min-h-[40px] text-xs text-[#2B2B2B] outline-none"
-                                  >
-                                    {result.matchingSheersForSet.map((s) => (
-                                      <option key={s.fabric.id} value={s.fabric.id}>
-                                        {s.fabric.name} ({formatINR(s.fabric.pricePerMetre)}/m)
-                                      </option>
-                                    ))}
-                                  </select>
-                                </label>
-                              )}
-                            </div>
-
-                            {savedRoom ? (
-                              <button
-                                type="button"
-                                onClick={onGoToCart}
-                                className="inline-flex items-center justify-center gap-1.5 w-full bg-[#F7F2EA] border border-[#2B2B2B] text-[#2B2B2B] px-4 py-3 min-h-[44px] text-[11px] font-semibold uppercase tracking-[0.12em] cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Added to {savedRoom} · Review Cart</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleSavePairSet(pair)}
-                                className="w-full bg-[#2B2B2B] hover:bg-[#1E1E1E] text-[#FFFFFF] px-4 py-3 min-h-[44px] text-[11px] font-semibold uppercase tracking-[0.12em] cursor-pointer"
-                              >
-                                Add set to room
-                              </button>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* 01 / 02 · Best Picks (max 3) */}
+              {/* All Exact Matches (best first, no count limit) */}
               <section className="mt-10">
                 <div className="flex items-baseline justify-between gap-4 pb-4 border-b border-[#D9D1C4]">
                   <h2 className="font-display font-bold text-2xl sm:text-3xl uppercase text-[#2B2B2B]">
-                    {state.item === 'curtain-set' ? '02 · Matching Curtain Drapes' : '01 · Best Picks'}
+                    All Matches
                   </h2>
                   <span className="font-mono text-xs tabular-nums text-[#5C5852]">
-                    Showing {result.bestPicks.length} of {result.totalAfterRefinement}
+                    {result.bestPicks.length}{' '}
+                    {result.bestPicks.length === 1 ? 'fabric' : 'fabrics'}
                   </span>
                 </div>
 
@@ -1622,10 +1426,35 @@ export function FabricFinderPage({
                   {result.bestPicks.map((pick) => renderFabricCard(pick))}
                 </div>
               </section>
+
+              {result.closeOptions.length > 0 && (
+                <section className="mt-12 pt-8 border-t border-[#D9D1C4]">
+                  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-4 border-b border-[#D9D1C4]">
+                    <div>
+                      <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#5C5852]">
+                        Suitable Alternatives
+                      </p>
+                      <h2 className="font-display font-bold text-2xl sm:text-3xl uppercase text-[#2B2B2B] mt-1">
+                        Close options
+                      </h2>
+                    </div>
+                    <span className="font-mono text-xs tabular-nums text-[#5C5852]">
+                      {result.closeOptions.length}{' '}
+                      {result.closeOptions.length === 1 ? 'option' : 'options'}
+                    </span>
+                  </div>
+
+                  <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {result.closeOptions.map((item) =>
+                      renderFabricCard(item.pick, item.differenceLabel)
+                    )}
+                  </div>
+                </section>
+              )}
             </>
           )}
 
-          {/* "See more" toggle with named filters: Colour, Budget, Material, Weave, Design (+ Look, Light level, Room) */}
+          {/* Optional refine filters drawer (all matches are already shown above) */}
           {canShowSeeMore && (
             <section className="mt-12 pt-8 border-t border-[#D9D1C4]">
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1635,15 +1464,7 @@ export function FabricFinderPage({
                   className="inline-flex items-center gap-2.5 bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] px-6 py-3.5 min-h-[44px] text-[11px] font-semibold uppercase tracking-[0.14em] cursor-pointer transition-colors"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>
-                    {showMore
-                      ? result.moreMatches.length > 0
-                        ? `Hide extra matches (${result.moreMatches.length})`
-                        : 'Hide filters'
-                      : result.moreMatches.length > 0
-                        ? `See more (${result.moreMatches.length}) with filters`
-                        : 'See more · Filters'}
-                  </span>
+                  <span>{showMore ? 'Hide filters' : 'Filter results'}</span>
                 </button>
 
                 {(result.hasActiveRefinements ||
@@ -1667,7 +1488,9 @@ export function FabricFinderPage({
                         Filters
                       </p>
                       <p className="text-xs text-[#5C5852]">
-                        Your chosen item, light level, and safety needs remain locked.
+                        {isCurtainFlow
+                          ? 'Your curtain selection remains locked.'
+                          : 'Your chosen item and care needs remain locked.'}
                       </p>
                     </div>
 
@@ -1684,12 +1507,17 @@ export function FabricFinderPage({
                               onClick={() =>
                                 setState((prev) => ({
                                   ...prev,
-                                  colours: prev.entryMode === 'guided' ? [] : prev.colours,
+                                  colours:
+                                    prev.entryMode === 'guided' ||
+                                    prev.entryMode === 'curtains'
+                                      ? []
+                                      : prev.colours,
                                   refineColours: [],
                                 }))
                               }
                               className={`inline-flex items-center px-2.5 py-1.5 min-h-[36px] text-xs border cursor-pointer transition-colors ${
-                                (state.entryMode === 'guided'
+                                (state.entryMode === 'guided' ||
+                                state.entryMode === 'curtains'
                                   ? state.colours.length === 0
                                   : state.refineColours.length === 0)
                                   ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
@@ -1699,8 +1527,10 @@ export function FabricFinderPage({
                               Any
                             </button>
                             {result.filterCounts.colours.map((c) => {
-                              const useGuided = state.entryMode === 'guided';
-                              const active = useGuided
+                              const useDirectColour =
+                                state.entryMode === 'guided' ||
+                                state.entryMode === 'curtains';
+                              const active = useDirectColour
                                 ? state.colours.includes(c.id)
                                 : state.refineColours.includes(c.id);
                               return (
@@ -1709,7 +1539,7 @@ export function FabricFinderPage({
                                   type="button"
                                   onClick={() =>
                                     setState((prev) =>
-                                      useGuided
+                                      useDirectColour
                                         ? {
                                             ...prev,
                                             colours: toggleInArray(prev.colours, c.id),
@@ -1826,7 +1656,7 @@ export function FabricFinderPage({
                             Weave
                           </p>
                           <div className="flex flex-wrap gap-1.5">
-                            {result.filterCounts.weaves.slice(0, 10).map((wv) => {
+                            {result.filterCounts.weaves.map((wv) => {
                               const active = state.refineWeaves.includes(wv.id);
                               return (
                                 <button
@@ -1938,8 +1768,9 @@ export function FabricFinderPage({
                         </div>
                       )}
 
-                      {/* Light level (only when NOT locked by the user's question flow) */}
-                      {(!state.lightLevel || state.lightLevel === 'not-sure') &&
+                      {/* Light level (hidden for curtains per spec) */}
+                      {!isCurtainFlow &&
+                        (!state.lightLevel || state.lightLevel === 'not-sure') &&
                         result.filterCounts.opacities.length > 1 && (
                           <div>
                             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#5C5852] mb-2">
@@ -1979,47 +1810,6 @@ export function FabricFinderPage({
                             </div>
                           </div>
                         )}
-
-                      {/* Rooms */}
-                      {result.filterCounts.rooms.length > 1 && (
-                        <div>
-                          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#5C5852] mb-2">
-                            Room
-                          </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {result.filterCounts.rooms.map((rm) => {
-                              const active = state.refineRooms.includes(
-                                rm.id as SpaceRoom
-                              );
-                              return (
-                                <button
-                                  key={rm.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setState((prev) => ({
-                                      ...prev,
-                                      refineRooms: toggleInArray(
-                                        prev.refineRooms,
-                                        rm.id as SpaceRoom
-                                      ),
-                                    }))
-                                  }
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs border cursor-pointer transition-colors ${
-                                    active
-                                      ? 'bg-[#2B2B2B] text-[#FFFFFF] border-[#2B2B2B]'
-                                      : 'bg-[#FBF8F3] text-[#2B2B2B] border-[#D9D1C4] hover:border-[#2B2B2B]'
-                                  }`}
-                                >
-                                  <span>{rm.label}</span>
-                                  <span className="font-mono text-[10px] opacity-70 tabular-nums">
-                                    {rm.count}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -2056,12 +1846,6 @@ export function FabricFinderPage({
         const next = { ...state, item: undefined };
         setState(next);
         goNextFrom('item', next);
-        break;
-      }
-      case 'room': {
-        const next = { ...state, room: 'not-sure' as const };
-        setState(next);
-        goNextFrom('room', next);
         break;
       }
       case 'need': {
@@ -2104,22 +1888,6 @@ export function FabricFinderPage({
         const next = { ...state, harmonyStyle: 'gentle-contrast' as RoomHarmonyStyle };
         setState(next);
         goNextFrom('harmony', next);
-        break;
-      }
-      case 'curtainStart': {
-        const next: UnifiedFinderState = {
-          ...state,
-          curtainBranch: 'light',
-          item: 'curtains',
-        };
-        setState(next);
-        setStep('lightLevel');
-        break;
-      }
-      case 'lightLevel': {
-        const next = { ...state, lightLevel: 'not-sure' as const };
-        setState(next);
-        goNextFrom('lightLevel', next);
         break;
       }
       default:
@@ -2204,7 +1972,7 @@ export function FabricFinderPage({
                         Help me choose
                       </h2>
                       <p className="mt-2 text-xs text-[#4A4742] leading-relaxed">
-                        Step through item, room, practical needs, look, and optional colour and budget — one calm question per screen.
+                        Step through item, look, and optional colour and budget — one calm question per screen.
                       </p>
                     </div>
                     <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em]">
@@ -2257,7 +2025,7 @@ export function FabricFinderPage({
                         Curtains
                       </h2>
                       <p className="mt-2 text-xs text-[#4A4742] leading-relaxed">
-                        Start by light level (sheer, light-filtering, dimout, blackout), look, or room — or build a Sheer + curtain set.
+                        Start by look, optional colour, and budget to find curated curtain fabrics.
                       </p>
                     </div>
                     <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em]">
@@ -2411,162 +2179,8 @@ export function FabricFinderPage({
               </div>
             )}
 
-            {/* ── QUESTION: CURTAIN START BRANCH (Entry 4 step 1) ── */}
-            {step === 'curtainStart' && (
-              <div>
-                <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#5C5852] mb-2">
-                  Curtains
-                </p>
-                <h1 className="font-display font-extrabold text-[clamp(2rem,4.4vw,3.5rem)] text-[#2B2B2B] uppercase tracking-[-0.03em] leading-[0.98]">
-                  How would you like to start curtains?
-                </h1>
-                <p className="mt-3 text-sm sm:text-base text-[#4A4742] max-w-xl">
-                  Pick your starting point, or pair a daylight sheer with a curtain as one set.
-                </p>
-
-                <div className="mt-9 grid grid-cols-1 sm:grid-cols-2 border-t border-l border-[#D9D1C4]">
-                  {(
-                    [
-                      {
-                        id: 'light' as CurtainStartBranch,
-                        title: 'By light level',
-                        detail: 'Sheer, light-filtering, dimout, or blackout.',
-                        item: 'curtains' as FinderItemChoice,
-                      },
-                      {
-                        id: 'look' as CurtainStartBranch,
-                        title: 'By look',
-                        detail: 'Plain, textured, patterned, or embellished.',
-                        item: 'curtains' as FinderItemChoice,
-                      },
-                      {
-                        id: 'room' as CurtainStartBranch,
-                        title: 'By room',
-                        detail: 'Living room, bedroom, dining, study, or balcony.',
-                        item: 'curtains' as FinderItemChoice,
-                      },
-                      {
-                        id: 'set' as CurtainStartBranch,
-                        title: 'Sheer + curtain set',
-                        detail: 'Match one daylight sheer and one curtain drape as one window set.',
-                        item: 'curtain-set' as FinderItemChoice,
-                      },
-                    ] as const
-                  ).map((opt) => {
-                    const active = state.curtainBranch === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          const next: UnifiedFinderState = {
-                            ...state,
-                            entryMode: 'curtains',
-                            curtainBranch: opt.id,
-                            item: opt.item,
-                            room: undefined,
-                            lightLevel: undefined,
-                            looks: [],
-                          };
-                          setState(next);
-                          goNextFrom('curtainStart', next);
-                        }}
-                        className={`group p-7 border-r border-b border-[#D9D1C4] text-left cursor-pointer transition-colors flex flex-col justify-between gap-5 min-h-[150px] ${
-                          opt.id === 'set'
-                            ? 'bg-[#2B2B2B] text-[#FFFFFF] hover:bg-[#1E1E1E]'
-                            : active
-                              ? 'bg-[#2B2B2B] text-[#FFFFFF]'
-                              : 'bg-[#FBF8F3] hover:bg-[#F7F2EA] text-[#2B2B2B]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <h2 className="font-display font-bold text-2xl uppercase">
-                            {opt.title}
-                          </h2>
-                          {opt.id === 'set' ? (
-                            <Layers className="w-5 h-5 shrink-0" />
-                          ) : (
-                            <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                          )}
-                        </div>
-                        <p
-                          className={`text-xs leading-relaxed ${
-                            opt.id === 'set' || active ? 'text-white/80' : 'text-[#4A4742]'
-                          }`}
-                        >
-                          {opt.detail}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* ── QUESTION: ROOM ── */}
-            {step === 'room' && (
-              <div>
-                <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#5C5852] mb-2 tabular-nums">
-                  Step {stepNumber} of {totalSteps}
-                </p>
-                <h1 className="font-display font-extrabold text-[clamp(2rem,4.4vw,3.5rem)] text-[#2B2B2B] uppercase tracking-[-0.03em] leading-[0.98]">
-                  Which room is this for?
-                </h1>
-                <p className="mt-3 text-sm sm:text-base text-[#4A4742] max-w-xl">
-                  Only fabrics tagged for that room are matched.
-                </p>
-
-                <div className="mt-9 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 border-t border-l border-[#D9D1C4]">
-                  {FINDER_ROOMS.map((rm) => {
-                    const active = state.room === rm.id;
-                    const count = fabrics.filter(
-                      (f) =>
-                        isFabricEligibleForItem(f, state.item) &&
-                        f.rooms.includes(rm.id)
-                    ).length;
-                    return (
-                      <button
-                        key={rm.id}
-                        type="button"
-                        onClick={() => {
-                          const next = { ...state, room: rm.id };
-                          setState(next);
-                          goNextFrom('room', next);
-                        }}
-                        className={`p-6 border-r border-b border-[#D9D1C4] text-left cursor-pointer transition-colors min-h-[126px] ${
-                          active
-                            ? 'bg-[#2B2B2B] text-[#FFFFFF]'
-                            : 'bg-[#FBF8F3] hover:bg-[#F7F2EA] text-[#2B2B2B]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <h2 className="font-display font-bold text-xl uppercase">
-                            {rm.label}
-                          </h2>
-                          <span
-                            className={`font-mono text-[11px] tabular-nums ${
-                              active ? 'text-white/75' : 'text-[#5C5852]'
-                            }`}
-                          >
-                            {count}
-                          </span>
-                        </div>
-                        <p
-                          className={`mt-2 text-xs leading-relaxed ${
-                            active ? 'text-white/80' : 'text-[#4A4742]'
-                          }`}
-                        >
-                          {rm.detail}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* ── QUESTION: NEED (depends strictly on chosen item!) ── */}
-            {step === 'need' && (
+            {/* ── QUESTION: NEED (non-curtain items only) ── */}
+            {step === 'need' && state.item !== 'curtains' && (
               <div>
                 <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#5C5852] mb-2 tabular-nums">
                   Step {stepNumber} of {totalSteps}
@@ -2582,7 +2196,7 @@ export function FabricFinderPage({
                   {getNeedsForItem(state.item).map((needId) => {
                     const meta = FINDER_NEEDS_META[needId];
                     const selected = state.needs.includes(needId);
-                    const count = countNeedMatches(fabrics, state.item, state.room, needId);
+                    const count = countNeedMatches(fabrics, state.item, undefined, needId);
                     return (
                       <button
                         key={needId}
@@ -2623,77 +2237,6 @@ export function FabricFinderPage({
                         <span className="font-mono text-[10px] uppercase tracking-[0.12em]">
                           {selected ? 'Selected' : 'Tap to select'}
                         </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* ── QUESTION: LIGHT LEVEL (Entry 4 Curtains & Sets) ── */}
-            {step === 'lightLevel' && (
-              <div>
-                <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#5C5852] mb-2 tabular-nums">
-                  Step {stepNumber} of {totalSteps}
-                </p>
-                <h1 className="font-display font-extrabold text-[clamp(2rem,4.4vw,3.5rem)] text-[#2B2B2B] uppercase tracking-[-0.03em] leading-[0.98]">
-                  {state.item === 'curtain-set'
-                    ? 'How dark should the curtain layer be?'
-                    : 'How much light should come through?'}
-                </h1>
-                <p className="mt-3 text-sm sm:text-base text-[#4A4742] max-w-xl">
-                  Your light choice stays locked in the results.
-                </p>
-
-                <div className="mt-9 grid grid-cols-1 sm:grid-cols-2 border-t border-l border-[#D9D1C4]">
-                  {LIGHT_LEVEL_OPTIONS.filter((opt) =>
-                    state.item === 'curtain-set' ? opt.id !== 'sheer' : true
-                  ).map((opt) => {
-                    const active = state.lightLevel === opt.id;
-                    const count = fabrics.filter((f) => {
-                      if (!isFabricEligibleForItem(f, state.item)) return false;
-                      if (state.room && state.room !== 'not-sure' && !f.rooms.includes(state.room)) {
-                        return false;
-                      }
-                      return f.opacity === opt.id;
-                    }).length;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          const next: UnifiedFinderState = {
-                            ...state,
-                            lightLevel: opt.id,
-                          };
-                          setState(next);
-                          goNextFrom('lightLevel', next);
-                        }}
-                        className={`p-7 border-r border-b border-[#D9D1C4] text-left cursor-pointer transition-colors min-h-[136px] ${
-                          active
-                            ? 'bg-[#2B2B2B] text-[#FFFFFF]'
-                            : 'bg-[#FBF8F3] hover:bg-[#F7F2EA] text-[#2B2B2B]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <h2 className="font-display font-bold text-2xl uppercase">
-                            {opt.label}
-                          </h2>
-                          <span
-                            className={`font-mono text-xs tabular-nums ${
-                              active ? 'text-white/75' : 'text-[#5C5852]'
-                            }`}
-                          >
-                            {count}
-                          </span>
-                        </div>
-                        <p
-                          className={`mt-2 text-xs leading-relaxed ${
-                            active ? 'text-white/80' : 'text-[#4A4742]'
-                          }`}
-                        >
-                          {opt.detail}
-                        </p>
                       </button>
                     );
                   })}

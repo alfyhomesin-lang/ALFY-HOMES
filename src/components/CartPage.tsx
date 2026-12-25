@@ -42,19 +42,29 @@ import {
   type VisitMeasureItemId,
 } from '../lib/visitBooking';
 import {
+  LINING_TO_BE_CONFIRMED,
+  buildLiningBreakdown,
+  isLiningEligibleItem,
+  normalizeLiningChoice,
+  summarizeOrderLiningStatus,
+} from '../lib/lining';
+import {
   PRESET_PROJECT_ROOMS,
   SELECT_LATER_ROOM,
   type BookedSlotDoc,
   type CartItem,
   type ConsultancyAvailabilityConfig,
   type ContactDetails,
+  type CurtainLiningChoice,
   type CustomerSession,
   type Fabric,
+  type LiningConfig,
   type OrderRoomGroup,
   type PreferredContactMethod,
   type SavedItemIntent,
   type SwatchDeliveryMethod,
 } from '../types';
+import { CurtainLiningSelector } from './CurtainLiningSelector';
 import { FabricSwatch } from './FabricSwatch';
 
 export interface UnifiedSelectionReceipt {
@@ -101,12 +111,14 @@ interface CartPageProps {
   session: CustomerSession | null;
   savedContact: ContactDetails | null;
   consultancyConfig?: ConsultancyAvailabilityConfig;
+  liningConfig?: LiningConfig;
   bookedSlots?: Record<string, BookedSlotDoc>;
   onAddRoom: (roomName: string) => void;
   onRemoveRoom: (roomName: string) => void;
   onChangeItemRoom: (itemId: string, nextRoom: string) => void;
   onUpdateMetres: (itemId: string, nextMetres: number) => void;
   onUpdateItemIntent: (itemId: string, nextIntent: SavedItemIntent) => { ok: boolean; message?: string };
+  onUpdateItemLining: (itemId: string, nextChoice: CurtainLiningChoice) => void;
   onToggleMeasurementNeeded: (itemId: string, needed: boolean) => void;
   onRemoveItem: (itemId: string) => void;
   onBrowseForRoom: (roomName: string) => void;
@@ -143,11 +155,13 @@ export function CartPage({
   session,
   savedContact,
   consultancyConfig = DEFAULT_CONSULTANCY_CONFIG,
+  liningConfig,
   bookedSlots = {},
   onAddRoom,
   onChangeItemRoom,
   onUpdateMetres,
   onUpdateItemIntent,
+  onUpdateItemLining,
   onToggleMeasurementNeeded,
   onRemoveItem,
   onBrowseForRoom,
@@ -263,12 +277,14 @@ export function CartPage({
       metres += item.metres;
       clothTotal += item.metres * item.pricePerMetre;
     }
+    const liningSummary = summarizeOrderLiningStatus(orderItems, liningConfig);
     return {
       roomCount: roomSet.size,
       metres,
       clothTotal,
+      liningSummary,
     };
-  }, [items, orderItems]);
+  }, [items, orderItems, liningConfig]);
 
   const visitChargeText = getVisitChargeDisplay(consultancyConfig);
 
@@ -373,6 +389,7 @@ export function CartPage({
     downloadSelectionSheetPdf({
       items: snapshotItems ?? items,
       projectRooms,
+      liningConfig,
       customerName: customerName.trim() || undefined,
       phone: phone.trim() || undefined,
       referenceCode: ref,
@@ -401,6 +418,7 @@ export function CartPage({
     deliveryAddress: res.deliveryAddress,
     pinCode: res.pinCode,
     items: cartItemsToReceiptLines(res.savedItemsSnapshot),
+    liningConfig,
     subtotal: res.orderSubtotal,
     swatchCount: res.swatchCount,
     swatchDeliveryLabel: res.swatchReference
@@ -526,6 +544,14 @@ export function CartPage({
     const intent = getItemIntent(item);
     const categoryLabel = getCategoryLabel(getItemCategory(item));
     const photo = item.photoUrl ?? fabricPhotoMap.get(item.fabricId);
+    const sourceFabric = allFabrics.find((f) => f.id === item.fabricId);
+    const showLining =
+      intent === 'order' &&
+      (isLiningEligibleItem(item, sourceFabric) ||
+        (item.liningChoice && item.liningChoice !== 'none'));
+    const liningBd = showLining
+      ? buildLiningBreakdown(item, liningConfig)
+      : null;
 
     return (
       <div key={item.id} className="py-5 flex items-start gap-4">
@@ -561,6 +587,11 @@ export function CartPage({
                 {item.fabricSku ? ` · ${item.fabricSku}` : ''}
                 {intent === 'order' ? ` · ${formatINR(item.pricePerMetre)}/m` : ''}
               </p>
+              {liningBd && liningBd.hasLining && (
+                <p className="text-xs text-[#2B2B2B] mt-1">
+                  Lining: <strong>{liningBd.choiceLabel}</strong> ({liningBd.stitchNote}) · Qty: <strong className="font-mono">{liningBd.quantityText}</strong> · Cost: <strong className="font-mono">{liningBd.costText}</strong>
+                </p>
+              )}
               {item.note && (
                 <p className="text-[11.5px] text-[#5C5852] mt-1 font-mono">
                   {item.note}
@@ -681,6 +712,23 @@ export function CartPage({
               <span>Remove</span>
             </button>
           </div>
+
+          {showLining && (
+            <div className="mt-3">
+              <CurtainLiningSelector
+                fabric={sourceFabric}
+                category={getItemCategory(item)}
+                liningConfig={liningConfig}
+                value={normalizeLiningChoice(item.liningChoice)}
+                onChange={(choice) => onUpdateItemLining(item.id, choice)}
+                liningMetres={item.liningMetres}
+                liningPricePerMetre={item.liningPricePerMetre}
+                liningWidthCm={item.liningWidthCm}
+                liningStitchingCharge={item.liningStitchingCharge}
+                compact
+              />
+            </div>
+          )}
         </div>
       </div>
     );
@@ -1355,15 +1403,50 @@ export function CartPage({
               )}
             </dl>
 
-            <div className="flex items-baseline justify-between">
-              <span className="text-sm text-[#5C5852]">
-                Est. cloth subtotal
-              </span>
-              <span className="font-mono text-2xl font-medium tabular-nums text-[#2B2B2B]">
-                {orderTotals.clothTotal > 0
-                  ? formatINR(orderTotals.clothTotal)
-                  : 'Swatch pack'}
-              </span>
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm text-[#5C5852]">
+                  Est. cloth subtotal
+                </span>
+                <span className="font-mono text-2xl font-medium tabular-nums text-[#2B2B2B]">
+                  {orderTotals.clothTotal > 0
+                    ? formatINR(orderTotals.clothTotal)
+                    : 'Swatch pack'}
+                </span>
+              </div>
+
+              {orderTotals.liningSummary.hasAnyLining && (
+                <div className="bg-[#FBF8F3] border border-[#C6CEBC] px-3 py-2.5 space-y-1.5 text-xs">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[#5C5852]">
+                      Curtain lining (stitched)
+                    </span>
+                    <span className="font-mono font-semibold text-[#2B2B2B]">
+                      {orderTotals.liningSummary.hasUnconfirmedLining
+                        ? LINING_TO_BE_CONFIRMED
+                        : formatINR(orderTotals.liningSummary.confirmedLiningSubtotal)}
+                    </span>
+                  </div>
+                  {orderItems
+                    .filter((it) => it.liningChoice && it.liningChoice !== 'none')
+                    .map((it) => {
+                      const bd = buildLiningBreakdown(it, liningConfig);
+                      return (
+                        <div
+                          key={`sum-${it.id}`}
+                          className="flex flex-wrap items-baseline justify-between gap-2 text-[11px] text-[#5C5852]"
+                        >
+                          <span>
+                            {it.fabricName}: {bd.choiceLabel}
+                          </span>
+                          <span className="font-mono text-[#2B2B2B]">
+                            Qty {bd.quantityText} · {bd.costText}
+                          </span>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
             </div>
 
             <p className="text-[11.5px] text-[#2B2B2B] bg-[#F7F2EA] border border-[#B08D57]/55 px-3 py-2.5 leading-relaxed">

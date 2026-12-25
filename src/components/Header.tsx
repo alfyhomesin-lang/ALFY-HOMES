@@ -405,63 +405,62 @@ export function Header({
           </div>
         </div>
 
-        {/* Mobile Always-Visible Search Strip */}
-        <div
-          className={`lg:hidden px-4 py-1.5 transition-colors duration-300 ${
-            isScrolled ? 'bg-[#2B2B2B]' : 'bg-[#F7F2EA]'
-          }`}
-        >
-          <form
-            onSubmit={submitSearch}
-            role="search"
-            className={`flex items-center border transition-colors ${
-              isScrolled
-                ? 'border-[#F7F2EA]/25 bg-[#F7F2EA]/10 focus-within:border-[#B08D57]'
-                : 'border-[#D9D1C4] bg-[#FBF8F3] focus-within:border-[#2B2B2B]'
+        {/* Mobile Always-Visible Search Strip (hidden on Browse which has its own live search bar) */}
+        {currentRoute !== 'collection' && (
+          <div
+            className={`lg:hidden px-4 py-1.5 transition-colors duration-300 ${
+              isScrolled ? 'bg-[#2B2B2B]' : 'bg-[#F7F2EA]'
             }`}
           >
-            <Search
-              className={`w-3.5 h-3.5 ml-2.5 shrink-0 ${
-                isScrolled ? 'text-[#F7F2EA]/65' : 'text-[#5C5852]'
-              }`}
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search fabrics"
-              placeholder="Search fabric name, code, weave, colour..."
-              className={`flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-xs outline-none ${
+            <form
+              onSubmit={submitSearch}
+              role="search"
+              className={`flex items-center border transition-colors ${
                 isScrolled
-                  ? 'text-[#F7F2EA] placeholder:text-[#F7F2EA]/55'
-                  : 'text-[#2B2B2B] placeholder:text-[#5C5852]/80'
+                  ? 'border-[#F7F2EA]/25 bg-[#F7F2EA]/10 focus-within:border-[#B08D57]'
+                  : 'border-[#D9D1C4] bg-[#FBF8F3] focus-within:border-[#2B2B2B]'
               }`}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  if (currentRoute === 'collection') {
-                    onBrowseWithFilters({});
-                  }
-                }}
-                aria-label="Clear search"
-                className={`px-1.5 ${
-                  isScrolled ? 'text-[#F7F2EA]/70' : 'text-[#5C5852]'
-                }`}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-            <button
-              type="submit"
-              className="bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] px-3 py-1.5 text-[10px] font-mono uppercase tracking-[0.08em] cursor-pointer shrink-0 transition-colors"
             >
-              Search
-            </button>
-          </form>
-        </div>
+              <Search
+                className={`w-3.5 h-3.5 ml-2.5 shrink-0 ${
+                  isScrolled ? 'text-[#F7F2EA]/65' : 'text-[#5C5852]'
+                }`}
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search fabrics"
+                placeholder="Search fabric name, code, weave, colour..."
+                className={`flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-xs outline-none ${
+                  isScrolled
+                    ? 'text-[#F7F2EA] placeholder:text-[#F7F2EA]/55'
+                    : 'text-[#2B2B2B] placeholder:text-[#5C5852]/80'
+                }`}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                  }}
+                  aria-label="Clear search"
+                  className={`px-1.5 ${
+                    isScrolled ? 'text-[#F7F2EA]/70' : 'text-[#5C5852]'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="submit"
+                className="bg-[#7A1F32] hover:bg-[#611827] text-[#F7F2EA] px-3 py-1.5 text-[10px] font-mono uppercase tracking-[0.08em] cursor-pointer shrink-0 transition-colors"
+              >
+                Search
+              </button>
+            </form>
+          </div>
+        )}
 
         {/* Browse Fabrics Mega-Menu */}
         {megaOpen && (

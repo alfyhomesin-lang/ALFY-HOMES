@@ -8,12 +8,17 @@ import {
   deleteStorefrontImage,
   uploadStorefrontImage,
 } from '../../lib/imageUpload';
+import {
+  DEFAULT_LINING_CONFIG,
+  sanitizeLiningConfig,
+} from '../../lib/lining';
 import { MATERIAL_LABELS, formatINR } from '../../data/fabrics';
 import type {
   CoverObjectItem,
   Fabric,
   HeroConfig,
   HeroEditorialImages,
+  LiningConfig,
 } from '../../types';
 import { FabricSwatch } from '../FabricSwatch';
 
@@ -89,6 +94,7 @@ function stripUpdatedAt(cfg: HeroConfig): Omit<HeroConfig, 'updatedAt'> {
       Number.isFinite(cfg.wideCurtainMultiplier)
         ? cfg.wideCurtainMultiplier
         : 2.7,
+    liningConfig: sanitizeLiningConfig(cfg.liningConfig ?? DEFAULT_LINING_CONFIG),
   };
 }
 
@@ -990,6 +996,155 @@ export function StaffHeroPanel({
                 }}
                 className="w-28 border border-[#D6D6D3] bg-white px-3 py-2 text-xs font-mono tabular-nums text-[#111111] focus:outline-none focus:border-[#111111] disabled:bg-[#F6F5F2] disabled:text-[#6E6E6B]"
               />
+            </div>
+
+            {/* Curtain Lining Settings */}
+            <div className="sm:col-span-2 pt-4 border-t border-[#EAEAEA] space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#111111] font-semibold">
+                    Curtain Lining Settings
+                  </h3>
+                  <p className="text-[11px] text-[#555555] mt-0.5">
+                    Lining is stitched directly to non-sheer curtain fabrics. Set rate per metre, lining width, stitching charge, and availability.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs text-[#111111] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit}
+                    checked={(draft.liningConfig ?? DEFAULT_LINING_CONFIG).available}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setDraft((prev) => {
+                        const cur: LiningConfig = prev.liningConfig ?? DEFAULT_LINING_CONFIG;
+                        return {
+                          ...prev,
+                          liningConfig: {
+                            ...cur,
+                            available: checked,
+                          },
+                        };
+                      });
+                    }}
+                  />
+                  <span>Lining available</span>
+                </label>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                {(
+                  [
+                    { key: 'semi-blackout', label: 'Semi blackout' },
+                    { key: 'blackout-100', label: '100% blackout' },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const currentLining = draft.liningConfig ?? DEFAULT_LINING_CONFIG;
+                  const opt = currentLining[key];
+                  const patchOption = (patch: Partial<typeof opt>) => {
+                    setDraft((prev) => {
+                      const cur: LiningConfig = prev.liningConfig ?? DEFAULT_LINING_CONFIG;
+                      return {
+                        ...prev,
+                        liningConfig: {
+                          ...cur,
+                          [key]: {
+                            ...cur[key],
+                            ...patch,
+                          },
+                        },
+                      };
+                    });
+                  };
+
+                  return (
+                    <div
+                      key={key}
+                      className="border border-[#EAEAEA] bg-[#FAFAFA] p-3 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#EAEAEA]">
+                        <span className="font-medium text-[#111111]">{label}</span>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-[#555555] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={!canEdit}
+                            checked={opt.enabled}
+                            onChange={(e) => patchOption({ enabled: e.target.checked })}
+                          />
+                          <span>Enabled</span>
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <label className="block">
+                          <span className="block text-[10px] font-mono uppercase text-[#6E6E6B] mb-1">
+                            ₹ / metre
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="10"
+                            disabled={!canEdit}
+                            aria-label={`${label} price per metre`}
+                            value={opt.pricePerMetre}
+                            onChange={(e) => {
+                              const n = parseInt(e.target.value, 10);
+                              patchOption({
+                                pricePerMetre: Number.isFinite(n) && n >= 0 ? n : 0,
+                              });
+                            }}
+                            className="w-full border border-[#D6D6D3] bg-white px-2 py-1.5 font-mono text-xs text-[#111111] disabled:bg-[#F6F5F2]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="block text-[10px] font-mono uppercase text-[#6E6E6B] mb-1">
+                            Width (cm)
+                          </span>
+                          <input
+                            type="number"
+                            min="50"
+                            max="400"
+                            step="1"
+                            disabled={!canEdit}
+                            aria-label={`${label} width in cm`}
+                            value={opt.widthCm}
+                            onChange={(e) => {
+                              const n = parseInt(e.target.value, 10);
+                              patchOption({
+                                widthCm:
+                                  Number.isFinite(n) && n >= 50 && n <= 400
+                                    ? n
+                                    : 137,
+                              });
+                            }}
+                            className="w-full border border-[#D6D6D3] bg-white px-2 py-1.5 font-mono text-xs text-[#111111] disabled:bg-[#F6F5F2]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="block text-[10px] font-mono uppercase text-[#6E6E6B] mb-1">
+                            Stitching ₹
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="10"
+                            disabled={!canEdit}
+                            aria-label={`${label} stitching charge`}
+                            value={opt.stitchingCharge}
+                            onChange={(e) => {
+                              const n = parseInt(e.target.value, 10);
+                              patchOption({
+                                stitchingCharge: Number.isFinite(n) && n >= 0 ? n : 0,
+                              });
+                            }}
+                            className="w-full border border-[#D6D6D3] bg-white px-2 py-1.5 font-mono text-xs text-[#111111] disabled:bg-[#F6F5F2]"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
